@@ -1,188 +1,117 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Exercise, WorkoutPreset } from '../types';
+import type { Exercise } from '../types';
+import { useWorkout } from '../hooks/useWorkout';
+import { ExerciseCard } from './lift/ExerciseCard';
+import { RestTimer } from './lift/RestTimer';
+import { EditExerciseModal } from './lift/EditExerciseModal';
+import { AddExerciseModal } from './lift/AddExerciseModal';
+import { WorkoutHistory } from './lift/WorkoutHistory';
 
 interface LiftAppProps {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 }
 
-
-// Preset Workouts (StrongLifts 5x5 default)
-const PRESETS: Record<string, WorkoutPreset> = {
-  'Workout A': {
-    name: 'Workout A',
-    exercises: [
-      { id: 'squat', name: 'Barbell Squat', weight: 60, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
-      { id: 'bench', name: 'Barbell Bench Press', weight: 40, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
-      { id: 'row', name: 'Barbell Row', weight: 35, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
-    ],
-  },
-  'Workout B': {
-    name: 'Workout B',
-    exercises: [
-      { id: 'squat-b', name: 'Barbell Squat', weight: 60, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
-      { id: 'ohp', name: 'Overhead Press', weight: 25, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
-      { id: 'deadlift', name: 'Deadlift', weight: 70, weightUnit: 'kg', sets: 1, reps: 5, restDuration: 180 },
-    ],
-  },
+const PRESETS: Record<string, Omit<Exercise, 'completedSets'>[]> = {
+  'Workout A': [
+    { id: 'squat', name: 'Barbell Squat', weight: 60, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
+    { id: 'bench', name: 'Barbell Bench Press', weight: 40, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
+    { id: 'row', name: 'Barbell Row', weight: 35, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
+  ],
+  'Workout B': [
+    { id: 'squat-b', name: 'Barbell Squat', weight: 60, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
+    { id: 'ohp', name: 'Overhead Press', weight: 25, weightUnit: 'kg', sets: 5, reps: 5, restDuration: 90 },
+    { id: 'deadlift', name: 'Deadlift', weight: 70, weightUnit: 'kg', sets: 1, reps: 5, restDuration: 180 },
+  ],
 };
 
 export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
   const navigate = useNavigate();
-  // --- STATE ---
-  const [activeTab, setActiveTab] = useState<string>('Workout A');
-  const [exercises, setExercises] = useState<Exercise[]>([]);
   
-  // Timer State
-  const [timerActive, setTimerActive] = useState<boolean>(false);
-  const [timerDuration, setTimerDuration] = useState<number>(0);
-  const [timerRemaining, setTimerRemaining] = useState<number>(0);
-  const [timerExerciseName, setTimerExerciseName] = useState<string>('');
-  
-  // Modals / Drawer Editing State
+  // --- WORKOUT ENGINE HOOK ---
+  const {
+    activeWorkout,
+    exercises: syncedExercises,
+    history,
+    isLoading,
+    error,
+    startWorkout,
+    updateExercises,
+    finishWorkout,
+    resetWorkout,
+    // Timer
+    timerActive,
+    timerDuration,
+    timerRemaining,
+    timerExerciseName,
+    startTimer,
+    adjustTimer,
+    skipTimer,
+    // Sound
+    playSoundTone
+  } = useWorkout();
+
+  // --- LOCAL NAVIGATION & TAB STATE ---
+  const [activePane, setActivePane] = useState<'workout' | 'history'>('workout');
+  const [activePresetTab, setActivePresetTab] = useState<string>('Workout A');
+
+  // --- LOCAL PRE-START EXERCISES STATE ---
+  const [localExercises, setLocalExercises] = useState<Exercise[]>([]);
+
+  // --- MODAL STATE ---
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
-  const [isCustomModalOpen, setIsCustomModalOpen] = useState<boolean>(false);
-  
-  // Custom Exercise Builder Form
-  const [newExName, setNewExName] = useState('');
-  const [newExWeight, setNewExWeight] = useState(40);
-  const [newExSets, setNewExSets] = useState(5);
-  const [newExReps, setNewExReps] = useState(5);
-  const [newExRest, setNewExRest] = useState(90);
+  const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
 
-  const timerRef = useRef<any>(null);
+  // Synchronize active preset tab to active session's preset name if a workout is running
+  useEffect(() => {
+    if (activeWorkout) {
+      setActivePresetTab(activeWorkout.preset_name);
+    }
+  }, [activeWorkout]);
 
-  // --- AUDIO SYNTHESIS ENGINE ---
-  const playSoundTone = (type: 'tick' | 'chime' | 'success') => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-
-      if (type === 'tick') {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(600, now);
-        osc.frequency.exponentialRampToValueAtTime(100, now + 0.05);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.05);
-      } else if (type === 'success') {
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        const gain = ctx.createGain();
-        
-        osc1.type = 'sine';
-        osc1.frequency.setValueAtTime(523.25, now);
-        osc1.frequency.setValueAtTime(659.25, now + 0.1);
-
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(783.99, now + 0.2);
-        osc2.frequency.setValueAtTime(1046.50, now + 0.3);
-
-        gain.gain.setValueAtTime(0.12, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-
-        osc1.connect(gain);
-        osc2.connect(gain);
-        gain.connect(ctx.destination);
-        
-        osc1.start(now);
-        osc1.stop(now + 0.5);
-        osc2.start(now + 0.2);
-        osc2.stop(now + 0.5);
-      } else if (type === 'chime') {
-        const playTriad = (freq: number, start: number, length: number) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, start);
-          gain.gain.setValueAtTime(0.15, start);
-          gain.gain.exponentialRampToValueAtTime(0.001, start + length);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(start);
-          osc.stop(start + length);
-        };
-        playTriad(523.25, now, 0.4);       // C5
-        playTriad(659.25, now + 0.1, 0.4); // E5
-        playTriad(783.99, now + 0.2, 0.4); // G5
-        playTriad(1046.50, now + 0.3, 0.6);// C6
+  // Load pre-start exercises from localStorage or presets when no workout is active
+  useEffect(() => {
+    if (!activeWorkout) {
+      const saved = localStorage.getItem(`prestart-workout-${activePresetTab}`);
+      if (saved) {
+        try {
+          setLocalExercises(JSON.parse(saved) as Exercise[]);
+        } catch {
+          loadDefaultPreset(activePresetTab);
+        }
+      } else {
+        loadDefaultPreset(activePresetTab);
       }
-    } catch (e) {
-      console.warn("Web Audio API blocked or failed to run: ", e);
     }
+  }, [activePresetTab, activeWorkout]);
+
+  const loadDefaultPreset = (tabName: string) => {
+    const presetExercises = PRESETS[tabName] || [];
+    const initial = presetExercises.map(ex => ({
+      ...ex,
+      completedSets: Array<number | null>(ex.sets).fill(null)
+    }));
+    setLocalExercises(initial);
   };
 
-  // --- PERSISTENCE ---
-  // Load active tab exercises on change
-  useEffect(() => {
-    const savedExercises = localStorage.getItem(`lift-workout-${activeTab}`);
-    if (savedExercises) {
-      setExercises(JSON.parse(savedExercises));
-    } else {
-      const preset = PRESETS[activeTab] || PRESETS['Workout A'];
-      const initialExercises = preset.exercises.map(ex => ({
-        ...ex,
-        completedSets: Array(ex.sets).fill(null)
-      }));
-      setExercises(initialExercises);
-    }
-  }, [activeTab]);
-
-  // Save current exercises on change
-  const saveExercises = (updated: Exercise[]) => {
-    setExercises(updated);
-    localStorage.setItem(`lift-workout-${activeTab}`, JSON.stringify(updated));
+  // Helper to update local pre-start exercises and persist to localStorage
+  const updateLocalExercises = (updated: Exercise[]) => {
+    setLocalExercises(updated);
+    localStorage.setItem(`prestart-workout-${activePresetTab}`, JSON.stringify(updated));
   };
 
-  // --- TIMER LOGIC ---
-  useEffect(() => {
-    if (timerActive && timerRemaining > 0) {
-      timerRef.current = setTimeout(() => {
-        setTimerRemaining(prev => prev - 1);
-      }, 1000);
-    } else if (timerRemaining === 0 && timerActive) {
-      setTimerActive(false);
-      playSoundTone('chime');
-    }
-
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [timerActive, timerRemaining]);
-
-  const startTimer = (duration: number, exerciseName: string) => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setTimerDuration(duration);
-    setTimerRemaining(duration);
-    setTimerExerciseName(exerciseName);
-    setTimerActive(true);
+  // --- ACTIONS ---
+  const handleStartWorkout = () => {
+    // Start active workout in backend database with current customized exercise list
+    startWorkout(activePresetTab, localExercises);
   };
 
-  const adjustTimer = (seconds: number) => {
-    setTimerRemaining(prev => Math.max(0, prev + seconds));
-    if (timerDuration < timerRemaining + seconds) {
-      setTimerDuration(timerRemaining + seconds);
-    }
-  };
-
-  const skipTimer = () => {
-    setTimerActive(false);
-    setTimerRemaining(0);
-  };
-
-  // --- EVENT HANDLERS ---
-  // Cycle Rep Counting Bubble
   const handleBubbleClick = (exerciseId: string, setIndex: number, maxReps: number) => {
+    if (!activeWorkout) return; // Clicking bubbles is a no-op before explicitly starting the session
+
     playSoundTone('tick');
-    const updated = exercises.map(ex => {
+    const updated = syncedExercises.map(ex => {
       if (ex.id === exerciseId) {
         const newCompletedSets = [...ex.completedSets];
         const currentVal = newCompletedSets[setIndex];
@@ -200,100 +129,72 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
       }
       return ex;
     });
-
-    saveExercises(updated);
+    updateExercises(updated);
   };
 
-  // Save customized exercise details
-  const saveEditedExercise = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingExercise) return;
-
-    const updated = exercises.map(ex => {
-      if (ex.id === editingExercise.id) {
-        let newSets = [...editingExercise.completedSets];
-        if (editingExercise.sets > ex.sets) {
-          const diff = editingExercise.sets - ex.sets;
-          newSets = [...newSets, ...Array(diff).fill(null)];
-        } else if (editingExercise.sets < ex.sets) {
-          newSets = newSets.slice(0, editingExercise.sets);
-        }
-
-        return {
-          ...editingExercise,
-          completedSets: newSets
-        };
-      }
-      return ex;
-    });
-
-    saveExercises(updated);
+  const handleEditSave = (updatedEx: Exercise) => {
+    if (activeWorkout) {
+      const updated = syncedExercises.map(ex => (ex.id === updatedEx.id ? updatedEx : ex));
+      updateExercises(updated);
+    } else {
+      const updated = localExercises.map(ex => (ex.id === updatedEx.id ? updatedEx : ex));
+      updateLocalExercises(updated);
+    }
     setEditingExercise(null);
   };
 
-  // Create a Custom Exercise on the Fly
-  const handleCreateCustomExercise = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newExName.trim()) return;
+  const handleEditDelete = (id: string) => {
+    if (activeWorkout) {
+      const updated = syncedExercises.filter(ex => ex.id !== id);
+      updateExercises(updated);
+    } else {
+      const updated = localExercises.filter(ex => ex.id !== id);
+      updateLocalExercises(updated);
+    }
+    setEditingExercise(null);
+  };
 
+  const handleAddExercise = (
+    name: string,
+    weight: number,
+    sets: number,
+    reps: number,
+    restDuration: number
+  ) => {
     const customId = `custom-${Date.now()}`;
     const newEx: Exercise = {
       id: customId,
-      name: newExName,
-      weight: newExWeight,
+      name,
+      weight,
       weightUnit: 'kg',
-      sets: newExSets,
-      reps: newExReps,
-      restDuration: newExRest,
-      completedSets: Array(newExSets).fill(null)
+      sets,
+      reps,
+      restDuration,
+      completedSets: Array<number | null>(sets).fill(null)
     };
 
-    saveExercises([...exercises, newEx]);
-    setIsCustomModalOpen(false);
-
-    // Reset Form
-    setNewExName('');
-    setNewExWeight(40);
-    setNewExSets(5);
-    setNewExReps(5);
-    setNewExRest(90);
-  };
-
-  // Reset entire workout session (clear progress bubbles)
-  const resetWorkout = () => {
-    const updated = exercises.map(ex => ({
-      ...ex,
-      completedSets: Array(ex.sets).fill(null)
-    }));
-    saveExercises(updated);
-    skipTimer();
-    playSoundTone('success');
-  };
-
-  // Delete an exercise from the list
-  const deleteExercise = (id: string) => {
-    const updated = exercises.filter(ex => ex.id !== id);
-    saveExercises(updated);
-    setEditingExercise(null);
+    if (activeWorkout) {
+      updateExercises([...syncedExercises, newEx]);
+    } else {
+      updateLocalExercises([...localExercises, newEx]);
+    }
+    setIsAddModalOpen(false);
   };
 
   // --- STATS CALCULATIONS ---
-  const totalVolume = exercises.reduce((acc, ex) => {
+  const currentExercises = activeWorkout ? syncedExercises : localExercises;
+
+  const totalVolume = currentExercises.reduce((acc, ex) => {
     const completedReps = ex.completedSets.reduce<number>((sum, reps) => sum + (reps || 0), 0);
     return acc + (completedReps * ex.weight);
   }, 0);
 
-  const setsCompleted = exercises.reduce((acc, ex) => {
+  const setsCompleted = currentExercises.reduce((acc, ex) => {
     const completed = ex.completedSets.filter(reps => reps !== null).length;
     return acc + completed;
   }, 0);
 
-  const totalSets = exercises.reduce((acc, ex) => acc + ex.sets, 0);
-
-  // Timer Circle Progress calculations
-  const strokeDashOffset = timerDuration > 0
-    ? (364.42 - (timerRemaining / timerDuration) * 364.42)
-    : 0;
+  const totalSets = currentExercises.reduce((acc, ex) => acc + ex.sets, 0);
 
   return (
     <div className="app-container">
@@ -313,384 +214,170 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
           <button onClick={toggleTheme} className="btn-icon-only" aria-label="Toggle theme">
             {theme === 'dark' ? '☀️' : '🌙'}
           </button>
-          <button onClick={resetWorkout} className="btn btn-secondary">
-            🔄 Reset
-          </button>
+          {activeWorkout && activePane === 'workout' && (
+            <button onClick={resetWorkout} className="btn btn-secondary">
+              🔄 Reset
+            </button>
+          )}
         </div>
       </header>
 
-      {/* WORKOUT TABS / STATS BAR */}
-      <section className="workout-selector glass">
-        <div className="preset-tabs">
-          {Object.keys(PRESETS).map(key => (
-            <button
-              key={key}
-              onClick={() => setActiveTab(key)}
-              className={`tab-btn ${activeTab === key ? 'active' : ''}`}
-            >
-              {key}
-            </button>
-          ))}
+      {/* TOP TIMELINE / TAB SELECTOR */}
+      <section className="workout-selector glass" style={{ marginBottom: '16px' }}>
+        <div className="preset-tabs" style={{ width: '100%', justifyContent: 'center' }}>
           <button
-            onClick={() => setActiveTab('Custom Routine')}
-            className={`tab-btn ${activeTab === 'Custom Routine' ? 'active' : ''}`}
+            onClick={() => setActivePane('workout')}
+            className={`tab-btn ${activePane === 'workout' ? 'active' : ''}`}
+            style={{ flex: 1, textAlign: 'center' }}
           >
-            Custom
+            🏋️‍♂️ Lift Tracker
           </button>
-        </div>
-
-        <div className="workout-stats">
-          <div className="stat-item">
-            <span className="stat-label">Volume</span>
-            <span className="stat-val">{totalVolume} kg</span>
-          </div>
-          <div className="stat-item">
-            <span className="stat-label">Progress</span>
-            <span className="stat-val">{setsCompleted} / {totalSets} Sets</span>
-          </div>
+          <button
+            onClick={() => setActivePane('history')}
+            className={`tab-btn ${activePane === 'history' ? 'active' : ''}`}
+            style={{ flex: 1, textAlign: 'center' }}
+          >
+            📅 Training History
+          </button>
         </div>
       </section>
 
-      {/* EXERCISES VIEW */}
-      {exercises.length === 0 ? (
-        <div className="empty-workout glass">
-          <span style={{ fontSize: '48px' }}>🏋️‍♂️</span>
-          <h2 className="empty-title">No Exercises Added</h2>
-          <p className="empty-desc">Your custom workout routine is empty. Tap the button below to add your first exercise!</p>
-          <button onClick={() => setIsCustomModalOpen(true)} className="btn btn-primary">
-            ➕ Add First Exercise
-          </button>
+      {/* ERROR BANNER */}
+      {error && (
+        <div className="error-banner glass" style={{ padding: '12px 16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '8px', color: '#ef4444', marginBottom: '16px', display: 'flex', justifyContent: 'space-between' }}>
+          <span>⚠️ {error}</span>
         </div>
+      )}
+
+      {/* LOADING SCREEN */}
+      {isLoading ? (
+        <div className="empty-workout glass" style={{ padding: '64px 32px' }}>
+          <div className="spinner" style={{ border: '4px solid rgba(255,255,255,0.1)', borderLeftColor: 'var(--color-primary)', borderRadius: '50%', width: '40px', height: '40px', animation: 'spin 1s linear infinite', margin: '0 auto 16px' }}></div>
+          <p>Syncing session with database...</p>
+        </div>
+      ) : activePane === 'history' ? (
+        <WorkoutHistory history={history} />
       ) : (
-        <section className="exercises-grid">
-          {exercises.map((ex) => {
-            const isCompleted = ex.completedSets.every(s => s !== null);
-            return (
-              <div key={ex.id} className={`exercise-card glass ${isCompleted ? 'completed' : ''}`}>
-                <div className="card-header">
-                  <div className="exercise-info">
-                    <h3 className="exercise-name">{ex.name}</h3>
-                    <div className="exercise-target">
-                      <span className="target-badge">{ex.weight} {ex.weightUnit}</span>
-                      <span>Target: {ex.sets} sets of {ex.reps} reps</span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setEditingExercise(ex)}
-                    className="card-options-btn"
-                    title="Customize Exercise"
-                  >
-                    ✏️ Edit
-                  </button>
-                </div>
-
-                <div className="sets-tracker">
-                  <div className="sets-header">
-                    <span>Set & Rep Progression</span>
-                    <span>Tap bubble to log set</span>
-                  </div>
-                  <div className="sets-row">
-                    {ex.completedSets.map((repsDone, idx) => {
-                      let bubbleClass = 'empty';
-                      let label = `${idx + 1}`;
-
-                      if (repsDone !== null) {
-                        label = `${repsDone}`;
-                        if (repsDone === ex.reps) {
-                          bubbleClass = 'completed';
-                        } else if (repsDone > 0) {
-                          bubbleClass = 'partial';
-                        } else {
-                          bubbleClass = 'failed';
-                        }
-                      }
-
-                      return (
-                        <button
-                          key={idx}
-                          onClick={() => handleBubbleClick(ex.id, idx, ex.reps)}
-                          className={`rep-bubble ${bubbleClass}`}
-                        >
-                          {repsDone === null ? '' : label}
-                          <span className="rep-bubble-label">S{idx + 1}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="card-footer">
-                  <div className="footer-item">
-                    ⏱️ Rest: {ex.restDuration}s
-                  </div>
-                  <div className="footer-item">
-                    Target Reps: {ex.reps}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {/* QUICK ADD EXERCISE ACTION */}
-      {exercises.length > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: '16px' }}>
-          <button onClick={() => setIsCustomModalOpen(true)} className="btn btn-secondary" style={{ paddingInline: '32px' }}>
-            ➕ Add Exercise
-          </button>
-        </div>
-      )}
-
-      {/* REST TIMER FLOATING PANEL */}
-      {timerRemaining > 0 && (
-        <div className="rest-timer-panel glass glow-indigo">
-          <div className="timer-info">
-            <div className="timer-circle-wrap">
-              <svg className="timer-svg" width="130" height="130">
-                <circle className="timer-circle-bg" cx="65" cy="65" r="58" />
-                <circle
-                  className="timer-circle-fg"
-                  cx="65"
-                  cy="65"
-                  r="58"
-                  strokeDasharray="364.42"
-                  strokeDashoffset={strokeDashOffset}
-                />
-              </svg>
-              <div className="timer-count">
-                {Math.floor(timerRemaining / 60)}:{(timerRemaining % 60).toString().padStart(2, '0')}
-              </div>
-            </div>
-            <div className="timer-text">
-              <span className="timer-title">Rest Timer</span>
-              <span className="timer-subtitle">After {timerExerciseName}</span>
-            </div>
-          </div>
-
-          <div className="timer-actions">
-            <button onClick={() => adjustTimer(30)} className="btn-icon-only" title="+30 Seconds">
-              +30s
-            </button>
-            <button onClick={() => adjustTimer(-30)} className="btn-icon-only" title="-30 Seconds">
-              -30s
-            </button>
-            <button onClick={skipTimer} className="btn btn-secondary" style={{ padding: '8px 12px' }}>
-              Skip
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* EDIT MODAL DIALOG */}
-      {editingExercise && (
-        <div className="modal-overlay">
-          <form onSubmit={saveEditedExercise} className="modal-content glass">
-            <div className="modal-header">
-              <h3 className="modal-title">Customize Exercise</h3>
-              <button type="button" onClick={() => setEditingExercise(null)} className="card-options-btn">✕</button>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Exercise Name</label>
-              <input
-                type="text"
-                required
-                className="form-input"
-                value={editingExercise.name}
-                onChange={e => setEditingExercise({ ...editingExercise, name: e.target.value })}
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Target Weight</label>
-              <div className="weight-adjuster">
-                <input
-                  type="number"
-                  required
-                  step="0.5"
-                  className="form-input"
-                  style={{ flex: 1 }}
-                  value={editingExercise.weight}
-                  onChange={e => setEditingExercise({ ...editingExercise, weight: parseFloat(e.target.value) || 0 })}
-                />
+        /* WORKOUT VIEW (ACTIVE OR CONFIGURATION MODE) */
+        <>
+          {/* ROUTINE TABS SELECTOR */}
+          <section className="workout-selector glass" style={{ marginBottom: '20px' }}>
+            <div className="preset-tabs" style={{ width: '100%', justifyContent: 'space-between' }}>
+              {Object.keys(PRESETS).map(key => (
                 <button
-                  type="button"
-                  onClick={() => setEditingExercise({ ...editingExercise, weight: Math.max(0, editingExercise.weight - 2.5) })}
-                  className="adjust-btn"
+                  key={key}
+                  disabled={!!activeWorkout} // Lock preset toggles during active sessions
+                  onClick={() => setActivePresetTab(key)}
+                  className={`tab-btn ${activePresetTab === key ? 'active' : ''}`}
+                  style={{ flex: 1, textAlign: 'center' }}
                 >
-                  -2.5
+                  {key}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingExercise({ ...editingExercise, weight: editingExercise.weight + 2.5 })}
-                  className="adjust-btn"
-                >
-                  +2.5
-                </button>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <div className="form-group" style={{ flex: 1 }}>
-                <label className="form-label">Sets</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="10"
-                  className="form-input"
-                  value={editingExercise.sets}
-                  onChange={e => setEditingExercise({ ...editingExercise, sets: parseInt(e.target.value) || 5 })}
-                />
-              </div>
-              <div className="form-group" style={{ flex: 1 }}>
-                <label className="form-label">Reps per Set</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="20"
-                  className="form-input"
-                  value={editingExercise.reps}
-                  onChange={e => setEditingExercise({ ...editingExercise, reps: parseInt(e.target.value) || 5 })}
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Rest Duration (Seconds)</label>
-              <div className="weight-adjuster">
-                <input
-                  type="number"
-                  required
-                  min="10"
-                  step="10"
-                  className="form-input"
-                  style={{ flex: 1 }}
-                  value={editingExercise.restDuration}
-                  onChange={e => setEditingExercise({ ...editingExercise, restDuration: parseInt(e.target.value) || 90 })}
-                />
-                <button
-                  type="button"
-                  onClick={() => setEditingExercise({ ...editingExercise, restDuration: Math.max(10, editingExercise.restDuration - 30) })}
-                  className="adjust-btn"
-                >
-                  -30s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingExercise({ ...editingExercise, restDuration: editingExercise.restDuration + 30 })}
-                  className="adjust-btn"
-                >
-                  +30s
-                </button>
-              </div>
-            </div>
-
-            <div className="modal-actions">
+              ))}
               <button
-                type="button"
-                onClick={() => deleteExercise(editingExercise.id)}
-                className="btn btn-secondary"
-                style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', color: 'var(--color-danger)', border: 'none', marginRight: 'auto' }}
+                disabled={!!activeWorkout}
+                onClick={() => setActivePresetTab('Custom Routine')}
+                className={`tab-btn ${activePresetTab === 'Custom Routine' ? 'active' : ''}`}
+                style={{ flex: 1, textAlign: 'center' }}
               >
-                🗑️ Delete
-              </button>
-              <button type="button" onClick={() => setEditingExercise(null)} className="btn btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary">
-                Save Changes
+                Custom Routine
               </button>
             </div>
-          </form>
-        </div>
+          </section>
+
+          {/* ACTIVE STATUS BANNER OR STATS BAR */}
+          {!activeWorkout ? (
+            <div className="glass" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', borderRadius: '12px', border: '1px dashed rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.01)', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
+                <span style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mode</span>
+                <span style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--color-primary)' }}>⚙️ Customizing Routine ({activePresetTab})</span>
+              </div>
+              <button onClick={handleStartWorkout} className="btn btn-primary" style={{ padding: '8px 24px', fontWeight: 600 }}>
+                🚀 Start Session
+              </button>
+            </div>
+          ) : (
+            <section className="workout-selector glass" style={{ marginBottom: '20px', padding: '16px' }}>
+              <div className="workout-stats" style={{ width: '100%', display: 'flex', justifyContent: 'space-around' }}>
+                <div className="stat-item" style={{ textAlign: 'center' }}>
+                  <span className="stat-label" style={{ display: 'block', fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>Volume</span>
+                  <span className="stat-val" style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--color-primary)' }}>{totalVolume} kg</span>
+                </div>
+                <div className="stat-item" style={{ textAlign: 'center' }}>
+                  <span className="stat-label" style={{ display: 'block', fontSize: '0.8rem', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>Progress</span>
+                  <span className="stat-val" style={{ fontSize: '1.5rem', fontWeight: 700 }}>{setsCompleted} / {totalSets} Sets</span>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* EXERCISES GRID */}
+          {currentExercises.length === 0 ? (
+            <div className="empty-workout glass" style={{ padding: '48px 24px' }}>
+              <span style={{ fontSize: '48px' }}>🏋️‍♂️</span>
+              <h2 className="empty-title">Empty Routine</h2>
+              <p className="empty-desc">Your custom routine is currently empty. Tap the button below to add your first movement!</p>
+              <button onClick={() => setIsAddModalOpen(true)} className="btn btn-primary">
+                ➕ Add First Exercise
+              </button>
+            </div>
+          ) : (
+            <section className="exercises-grid">
+              {currentExercises.map((ex) => (
+                <ExerciseCard
+                  key={ex.id}
+                  exercise={ex}
+                  onBubbleClick={handleBubbleClick}
+                  onEditClick={setEditingExercise}
+                />
+              ))}
+            </section>
+          )}
+
+          {/* FOOTER ACTIONS */}
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '24px', marginBottom: '32px' }}>
+            <button onClick={() => setIsAddModalOpen(true)} className="btn btn-secondary" style={{ paddingInline: '24px' }}>
+              ➕ Add Exercise
+            </button>
+            {activeWorkout ? (
+              <button onClick={finishWorkout} className="btn btn-primary" style={{ paddingInline: '32px', backgroundColor: 'var(--color-primary)', border: 'none' }}>
+                🏁 Finish Workout
+              </button>
+            ) : (
+              <button onClick={handleStartWorkout} className="btn btn-primary" style={{ paddingInline: '32px' }}>
+                🚀 Start Session
+              </button>
+            )}
+          </div>
+
+          {/* REST TIMER FLOATING PANEL */}
+          {timerActive && timerRemaining > 0 && (
+            <RestTimer
+              timerRemaining={timerRemaining}
+              timerDuration={timerDuration}
+              timerExerciseName={timerExerciseName}
+              onAdjustTimer={adjustTimer}
+              onSkipTimer={skipTimer}
+            />
+          )}
+        </>
       )}
 
-      {/* CREATE CUSTOM EXERCISE MODAL */}
-      {isCustomModalOpen && (
-        <div className="modal-overlay">
-          <form onSubmit={handleCreateCustomExercise} className="modal-content glass">
-            <div className="modal-header">
-              <h3 className="modal-title">Add Exercise</h3>
-              <button type="button" onClick={() => setIsCustomModalOpen(false)} className="card-options-btn">✕</button>
-            </div>
+      {/* MODALS */}
+      {editingExercise && (
+        <EditExerciseModal
+          exercise={editingExercise}
+          onClose={() => setEditingExercise(null)}
+          onSave={handleEditSave}
+          onDelete={handleEditDelete}
+        />
+      )}
 
-            <div className="form-group">
-              <label className="form-label">Exercise Name</label>
-              <input
-                type="text"
-                placeholder="e.g. Incline Bench Press"
-                required
-                className="form-input"
-                value={newExName}
-                onChange={e => setNewExName(e.target.value)}
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Starting Weight (kg)</label>
-              <input
-                type="number"
-                required
-                step="0.5"
-                className="form-input"
-                value={newExWeight}
-                onChange={e => setNewExWeight(parseFloat(e.target.value) || 0)}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <div className="form-group" style={{ flex: 1 }}>
-                <label className="form-label">Sets</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="10"
-                  className="form-input"
-                  value={newExSets}
-                  onChange={e => setNewExSets(parseInt(e.target.value) || 5)}
-                />
-              </div>
-              <div className="form-group" style={{ flex: 1 }}>
-                <label className="form-label">Target Reps</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  max="20"
-                  className="form-input"
-                  value={newExReps}
-                  onChange={e => setNewExReps(parseInt(e.target.value) || 5)}
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Rest Duration (Seconds)</label>
-              <input
-                type="number"
-                required
-                min="10"
-                step="5"
-                className="form-input"
-                value={newExRest}
-                onChange={e => setNewExRest(parseInt(e.target.value) || 90)}
-              />
-            </div>
-
-            <div className="modal-actions">
-              <button type="button" onClick={() => setIsCustomModalOpen(false)} className="btn btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary">
-                Add to Workout
-              </button>
-            </div>
-          </form>
-        </div>
+      {isAddModalOpen && (
+        <AddExerciseModal
+          onClose={() => setIsAddModalOpen(false)}
+          onAdd={handleAddExercise}
+        />
       )}
     </div>
   );
