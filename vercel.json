@@ -1,5 +1,9 @@
 {
+  "devCommand": "npx vite --port $PORT",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/((?!api|src|node_modules|@vite|@react-refresh|@id|@fs|assets|favicon\\.ico|.*\\.(?:js|ts|tsx|jsx|css|json|svg|png|ico|woff2?)).*)",
+      "destination": "/index.html"
+    }
   ]
 }

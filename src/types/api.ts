@@ -69,3 +69,43 @@ export interface WorkoutHistoryItem {
 export interface WorkoutHistoryResponse {
   history: WorkoutHistoryItem[];
 }
+
+export interface OwlpostItem {
+  headline: string;
+  summary: string;
+}
+
+export interface OwlpostSection {
+  id: string;
+  category: string;
+  items: OwlpostItem[];
+}
+
+export interface OwlpostContent {
+  summary: string;
+  sections: OwlpostSection[];
+}
+
+export interface OwlpostDelivery {
+  id: string;
+  delivery_date: string;
+  content: OwlpostContent;
+  email_count: number;
+  created_at: string;
+}
+
+export interface OwlpostDeliveriesResponse {
+  deliveries: OwlpostDelivery[];
+}
+
+export interface DismissOwlpostSectionResponse {
+  ok: boolean;
+  deliveryDeleted: boolean;
+  deliveryId?: string;
+  delivery?: OwlpostDelivery;
+}
+
+export interface DeleteOwlpostDeliveryResponse {
+  ok: boolean;
+  deletedId: string;
+}

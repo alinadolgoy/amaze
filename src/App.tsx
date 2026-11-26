@@ -1,16 +1,14 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Home from './pages/Home';
-import LiftApp from './pages/LiftApp';
-import Pomodoro from './pages/Pomodoro';
-import Planner from './pages/Planner';
-import Singularity from './pages/Singularity';
 import Login from './pages/Login';
 import { useAuth } from './hooks/useAuth';
 import './App.css';
 
 export default function App() {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    return localStorage.getItem('lift-theme') === 'light' ? 'light' : 'dark';
+  });
   const { isAuthenticated, isLoading, logout, checkSession } = useAuth();
 
   // Check active session on startup
@@ -18,17 +16,14 @@ export default function App() {
     checkSession();
   }, [checkSession]);
 
-  // Theme Persistence
+  // Sync DOM with theme state
   useEffect(() => {
-    const savedTheme = localStorage.getItem('lift-theme');
-    if (savedTheme === 'light') {
-      setTheme('light');
+    if (theme === 'light') {
       document.documentElement.classList.add('light-theme');
     } else {
-      setTheme('dark');
       document.documentElement.classList.remove('light-theme');
     }
-  }, []);
+  }, [theme]);
 
   const toggleTheme = () => {
     if (theme === 'dark') {
@@ -61,50 +56,10 @@ export default function App() {
             } 
           />
           <Route 
-            path="/" 
+            path="/*" 
             element={
               isAuthenticated ? (
                 <Home theme={theme} toggleTheme={toggleTheme} onLogout={logout} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/lift" 
-            element={
-              isAuthenticated ? (
-                <LiftApp theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/pomodoro" 
-            element={
-              isAuthenticated ? (
-                <Pomodoro theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/planner" 
-            element={
-              isAuthenticated ? (
-                <Planner theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/singularity" 
-            element={
-              isAuthenticated ? (
-                <Singularity theme={theme} toggleTheme={toggleTheme} />
               ) : (
                 <Navigate to="/login" replace />
               )

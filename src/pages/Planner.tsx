@@ -40,11 +40,19 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
     ];
   });
 
-  // State for creating a new focus card
   const [newCardTask, setNewCardTask] = useState('');
   const [newCardDuration, setNewCardDuration] = useState(25);
 
-  const timerRef = useRef<any>(null);
+  // Distraction brain dump notepad state
+  const [nextSlotNotes, setNextSlotNotes] = useState<string>(() => {
+    return localStorage.getItem('amaze-planner-next-slot-notes') || '';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('amaze-planner-next-slot-notes', nextSlotNotes);
+  }, [nextSlotNotes]);
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Save cards to local storage
   useEffect(() => {
@@ -54,7 +62,7 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
   // Audio chimes
   const playSound = (type: 'success' | 'click' | 'tick') => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const now = ctx.currentTime;
@@ -365,6 +373,30 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
             );
           })
         )}
+      </div>
+
+      {/* BRAIN DUMP NOTEPAD */}
+      <div className="glass rounded-2xl p-4 border border-[var(--border-color)] flex flex-col gap-2.5">
+        <div className="flex justify-between items-center">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            🧠 Next Slot Brain Dump (Write distractions here to stay focused)
+          </h4>
+          {nextSlotNotes && (
+            <button 
+              type="button" 
+              onClick={() => { playSound('click'); setNextSlotNotes(''); }}
+              className="text-[10px] font-bold text-red-500 hover:text-red-400 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <textarea
+          className="form-input text-sm w-full h-24 p-3 rounded-xl resize-none bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-main)] outline-none focus:border-[var(--color-primary)]"
+          placeholder="Got a sudden distracting thought? Write it here to park it for your next slot, then get back to focusing..."
+          value={nextSlotNotes}
+          onChange={e => setNextSlotNotes(e.target.value)}
+        />
       </div>
     </div>
   );

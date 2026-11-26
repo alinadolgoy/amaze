@@ -15,7 +15,7 @@ const isValidUrl = (url: string) => {
 // Highly robust wrapper: prevents Supabase SDK from crashing the app if .env credentials are not configured/valid yet.
 export const supabase = isValidUrl(supabaseUrl) && supabasePublishableKey && !supabaseUrl.includes('your_supabase_url_here')
   ? createClient(supabaseUrl, supabasePublishableKey)
-  : new Proxy({} as any, {
+  : new Proxy({} as unknown as ReturnType<typeof createClient>, {
       get(_, prop) {
         if (prop === 'auth') {
           return {

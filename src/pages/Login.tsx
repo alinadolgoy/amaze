@@ -92,11 +92,6 @@ export default function Login({ theme, toggleTheme }: LoginProps) {
             />
           </div>
 
-          {/* Dummy creds hint */}
-          <div className="text-[11px] text-[var(--text-muted)] leading-relaxed italic bg-[var(--bg-tertiary)] p-2.5 rounded-lg border border-[var(--border-color)]">
-            💡 <strong>Demo Mode:</strong> Use any valid email address and password of 6+ characters.
-          </div>
-
           {/* Submit Button */}
           <button
             type="submit"

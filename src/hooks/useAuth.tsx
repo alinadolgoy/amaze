@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('amaze-user-email');
         return false;
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Session check failed, using local cache fallback', e);
       const cacheAuth = localStorage.getItem('amaze-authenticated') === 'true';
       const cacheEmail = localStorage.getItem('amaze-user-email') || '';
@@ -66,8 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('amaze-authenticated', 'true');
       localStorage.setItem('amaze-user-email', data.user.email);
       return true;
-    } catch (e: any) {
-      setError(e.message || 'Login failed.');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Login failed.';
+      setError(msg);
       return false;
     } finally {
       setIsLoading(false);
@@ -106,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {

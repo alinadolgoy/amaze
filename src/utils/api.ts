@@ -6,11 +6,14 @@ import type {
   StartWorkoutResponse,
   SyncWorkoutResponse,
   FinishWorkoutResponse,
-  WorkoutHistoryResponse
+  WorkoutHistoryResponse,
+  OwlpostDeliveriesResponse,
+  DismissOwlpostSectionResponse,
+  DeleteOwlpostDeliveryResponse
 } from '../types/api';
 import type { Exercise } from '../types';
 
-const API_BASE_URL = 'http://localhost:5050/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 /**
  * Perform login request
@@ -175,4 +178,69 @@ export async function getWorkoutHistoryApi(): Promise<WorkoutHistoryResponse> {
   }
 
   return data as WorkoutHistoryResponse;
+}
+
+/**
+ * GET /api/owlpost
+ */
+export async function getOwlpostDeliveriesApi(): Promise<OwlpostDeliveriesResponse> {
+  const response = await fetch(`${API_BASE_URL}/owlpost`, {
+    credentials: 'include'
+  });
+
+  const data: unknown = await response.json();
+
+  if (!response.ok) {
+    const err = data as { error?: string };
+    throw new Error(err.error || 'Failed to fetch Owlpost deliveries.');
+  }
+
+  return data as OwlpostDeliveriesResponse;
+}
+
+/**
+ * DELETE /api/owlpost/section — mark a single section as done reading
+ */
+export async function dismissOwlpostSectionApi(
+  deliveryId: string,
+  sectionId: string
+): Promise<DismissOwlpostSectionResponse> {
+  const response = await fetch(`${API_BASE_URL}/owlpost/section`, {
+    method: 'DELETE',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    credentials: 'include',
+    body: JSON.stringify({ deliveryId, sectionId })
+  });
+
+  const data: unknown = await response.json();
+
+  if (!response.ok) {
+    const err = data as { error?: string };
+    throw new Error(err.error || 'Failed to mark section as done.');
+  }
+
+  return data as DismissOwlpostSectionResponse;
+}
+
+/**
+ * DELETE /api/owlpost?id=... — mark an entire day's delivery as done reading
+ */
+export async function deleteOwlpostDeliveryApi(
+  deliveryId: string
+): Promise<DeleteOwlpostDeliveryResponse> {
+  const response = await fetch(`${API_BASE_URL}/owlpost?id=${encodeURIComponent(deliveryId)}`, {
+    method: 'DELETE',
+    credentials: 'include'
+  });
+
+  const data: unknown = await response.json();
+
+  if (!response.ok) {
+    const err = data as { error?: string };
+    throw new Error(err.error || 'Failed to mark day as done.');
+  }
+
+  return data as DeleteOwlpostDeliveryResponse;
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 interface Task {
@@ -14,22 +14,20 @@ interface SingularityProps {
 
 export default function Singularity({ theme, toggleTheme }: SingularityProps) {
   const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [newIndexText, setNewIndexText] = useState<string>('');
-
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Load tasks on startup
-  useEffect(() => {
+  const [tasks, setTasks] = useState<Task[]>(() => {
     const saved = localStorage.getItem('amaze-singularity-tasks');
     if (saved) {
       try {
-        setTasks(JSON.parse(saved) as Task[]);
+        return JSON.parse(saved) as Task[];
       } catch {
-        setTasks([]);
+        return [];
       }
     }
-  }, []);
+    return [];
+  });
+  const [newIndexText, setNewIndexText] = useState<string>('');
+
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Save tasks on change
   const saveTasks = (updated: Task[]) => {

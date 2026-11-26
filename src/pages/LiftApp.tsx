@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Exercise } from '../types';
 import { useWorkout } from '../hooks/useWorkout';
@@ -54,46 +54,48 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
 
   // --- LOCAL NAVIGATION & TAB STATE ---
   const [activePane, setActivePane] = useState<'workout' | 'history'>('workout');
+  const getDefaultPresetExercises = (tabName: string): Exercise[] => {
+    const presetExercises = PRESETS[tabName] || [];
+    return presetExercises.map(ex => ({
+      ...ex,
+      completedSets: Array<number | null>(ex.sets).fill(null)
+    }));
+  };
+
   const [activePresetTab, setActivePresetTab] = useState<string>('Workout A');
 
   // --- LOCAL PRE-START EXERCISES STATE ---
-  const [localExercises, setLocalExercises] = useState<Exercise[]>([]);
+  const [localExercises, setLocalExercises] = useState<Exercise[]>(() => {
+    const saved = localStorage.getItem('prestart-workout-Workout A');
+    if (saved) {
+      try {
+        return JSON.parse(saved) as Exercise[];
+      } catch {
+        // fallback
+      }
+    }
+    return getDefaultPresetExercises('Workout A');
+  });
+
+  const currentTab = activeWorkout?.preset_name || activePresetTab;
+
+  const handlePresetTabChange = (tabName: string) => {
+    setActivePresetTab(tabName);
+    const saved = localStorage.getItem(`prestart-workout-${tabName}`);
+    if (saved) {
+      try {
+        setLocalExercises(JSON.parse(saved) as Exercise[]);
+        return;
+      } catch {
+        // fallback
+      }
+    }
+    setLocalExercises(getDefaultPresetExercises(tabName));
+  };
 
   // --- MODAL STATE ---
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
-
-  // Synchronize active preset tab to active session's preset name if a workout is running
-  useEffect(() => {
-    if (activeWorkout) {
-      setActivePresetTab(activeWorkout.preset_name);
-    }
-  }, [activeWorkout]);
-
-  // Load pre-start exercises from localStorage or presets when no workout is active
-  useEffect(() => {
-    if (!activeWorkout) {
-      const saved = localStorage.getItem(`prestart-workout-${activePresetTab}`);
-      if (saved) {
-        try {
-          setLocalExercises(JSON.parse(saved) as Exercise[]);
-        } catch {
-          loadDefaultPreset(activePresetTab);
-        }
-      } else {
-        loadDefaultPreset(activePresetTab);
-      }
-    }
-  }, [activePresetTab, activeWorkout]);
-
-  const loadDefaultPreset = (tabName: string) => {
-    const presetExercises = PRESETS[tabName] || [];
-    const initial = presetExercises.map(ex => ({
-      ...ex,
-      completedSets: Array<number | null>(ex.sets).fill(null)
-    }));
-    setLocalExercises(initial);
-  };
 
   // Helper to update local pre-start exercises and persist to localStorage
   const updateLocalExercises = (updated: Exercise[]) => {
@@ -267,8 +269,8 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
                 <button
                   key={key}
                   disabled={!!activeWorkout} // Lock preset toggles during active sessions
-                  onClick={() => setActivePresetTab(key)}
-                  className={`tab-btn ${activePresetTab === key ? 'active' : ''}`}
+                  onClick={() => handlePresetTabChange(key)}
+                  className={`tab-btn ${currentTab === key ? 'active' : ''}`}
                   style={{ flex: 1, textAlign: 'center' }}
                 >
                   {key}
@@ -276,8 +278,8 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
               ))}
               <button
                 disabled={!!activeWorkout}
-                onClick={() => setActivePresetTab('Custom Routine')}
-                className={`tab-btn ${activePresetTab === 'Custom Routine' ? 'active' : ''}`}
+                onClick={() => handlePresetTabChange('Custom Routine')}
+                className={`tab-btn ${currentTab === 'Custom Routine' ? 'active' : ''}`}
                 style={{ flex: 1, textAlign: 'center' }}
               >
                 Custom Routine
