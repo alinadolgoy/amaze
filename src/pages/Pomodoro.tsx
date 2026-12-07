@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 
@@ -15,7 +15,7 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
   // Timer settings (in minutes)
   const [focusLength, setFocusLength] = useState(25);
   const [shortBreakLength, setShortBreakLength] = useState(5);
-  const [longBreakLength, setLongBreakLength] = useState(15);
+  const [longBreakLength, setLongBreakLength] = useState(10);
   
   const [mode, setMode] = useState<TimerMode>('focus');
   const [timerActive, setTimerActive] = useState(false);
@@ -24,12 +24,12 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
   const [completedSessions, setCompletedSessions] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
 
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // --- AUDIO SYNTHESIS ENGINE ---
-  const playAlertSound = (type: 'success' | 'click' | 'break') => {
+  const playAlertSound = useCallback((type: 'success' | 'click' | 'break') => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const now = ctx.currentTime;
@@ -87,10 +87,10 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
     } catch (e) {
       console.warn("Audio blocked or failed to run: ", e);
     }
-  };
+  }, []);
 
   // Switch Modes
-  const switchMode = (newMode: TimerMode) => {
+  const switchMode = useCallback((newMode: TimerMode) => {
     playAlertSound('click');
     setTimerActive(false);
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -102,43 +102,39 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
     
     setTimeLeft(newLen * 60);
     setTotalDuration(newLen * 60);
-  };
+  }, [focusLength, shortBreakLength, longBreakLength, playAlertSound]);
 
   // Timer Core Loop
   useEffect(() => {
-    if (timerActive && timeLeft > 0) {
-      timerRef.current = setTimeout(() => {
-        setTimeLeft(prev => prev - 1);
-      }, 1000);
-    } else if (timeLeft === 0 && timerActive) {
-      setTimerActive(false);
-      
-      if (mode === 'focus') {
-        playAlertSound('success');
-        setCompletedSessions(prev => prev + 1);
-        // Automatically switch to short break
-        switchMode('shortBreak');
-      } else {
-        playAlertSound('break');
-        switchMode('focus');
-      }
-    }
+    if (!timerActive) return;
+
+    timerRef.current = setTimeout(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+          setTimerActive(false);
+          if (mode === 'focus') {
+            playAlertSound('success');
+            setCompletedSessions(c => c + 1);
+            setMode('shortBreak');
+            const breakSec = shortBreakLength * 60;
+            setTotalDuration(breakSec);
+            return breakSec;
+          } else {
+            playAlertSound('break');
+            setMode('focus');
+            const focusSec = focusLength * 60;
+            setTotalDuration(focusSec);
+            return focusSec;
+          }
+        }
+        return prev - 1;
+      });
+    }, 1000);
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [timerActive, timeLeft]);
-
-  // Adjust timers if focus lengths are customized
-  useEffect(() => {
-    if (!timerActive) {
-      let newLen = focusLength;
-      if (mode === 'shortBreak') newLen = shortBreakLength;
-      if (mode === 'longBreak') newLen = longBreakLength;
-      setTimeLeft(newLen * 60);
-      setTotalDuration(newLen * 60);
-    }
-  }, [focusLength, shortBreakLength, longBreakLength]);
+  }, [timerActive, mode, focusLength, shortBreakLength, playAlertSound]);
 
   const toggleTimer = () => {
     playAlertSound('click');
@@ -153,6 +149,39 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
     if (mode === 'longBreak') newLen = longBreakLength;
     setTimeLeft(newLen * 60);
     setTotalDuration(newLen * 60);
+  };
+
+  const handleUpdateFocus = (updater: (prev: number) => number) => {
+    setFocusLength(prev => {
+      const next = updater(prev);
+      if (!timerActive && mode === 'focus') {
+        setTimeLeft(next * 60);
+        setTotalDuration(next * 60);
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateShortBreak = (updater: (prev: number) => number) => {
+    setShortBreakLength(prev => {
+      const next = updater(prev);
+      if (!timerActive && mode === 'shortBreak') {
+        setTimeLeft(next * 60);
+        setTotalDuration(next * 60);
+      }
+      return next;
+    });
+  };
+
+  const handleUpdateLongBreak = (updater: (prev: number) => number) => {
+    setLongBreakLength(prev => {
+      const next = updater(prev);
+      if (!timerActive && mode === 'longBreak') {
+        setTimeLeft(next * 60);
+        setTotalDuration(next * 60);
+      }
+      return next;
+    });
   };
 
   // Formatting helper
@@ -303,14 +332,14 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
                 <span className="font-semibold text-[var(--text-muted)]">🎯 Focus Length</span>
                 <div className="flex items-center gap-2">
                   <button 
-                    onClick={() => setFocusLength(prev => Math.max(1, prev - 5))} 
+                    onClick={() => handleUpdateFocus(prev => Math.max(1, prev - 5))} 
                     className="adjust-btn py-1 px-3"
                   >
                     -5
                   </button>
                   <span className="font-extrabold text-base w-10 text-center">{focusLength}m</span>
                   <button 
-                    onClick={() => setFocusLength(prev => prev + 5)} 
+                    onClick={() => handleUpdateFocus(prev => prev + 5)} 
                     className="adjust-btn py-1 px-3"
                   >
                     +5
@@ -322,14 +351,14 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
                 <span className="font-semibold text-[var(--text-muted)]">☕ Short Break</span>
                 <div className="flex items-center gap-2">
                   <button 
-                    onClick={() => setShortBreakLength(prev => Math.max(1, prev - 1))} 
+                    onClick={() => handleUpdateShortBreak(prev => Math.max(1, prev - 1))} 
                     className="adjust-btn py-1 px-3"
                   >
                     -1
                   </button>
                   <span className="font-extrabold text-base w-10 text-center">{shortBreakLength}m</span>
                   <button 
-                    onClick={() => setShortBreakLength(prev => prev + 1)} 
+                    onClick={() => handleUpdateShortBreak(prev => prev + 1)} 
                     className="adjust-btn py-1 px-3"
                   >
                     +1
@@ -341,14 +370,14 @@ export default function Pomodoro({ theme, toggleTheme }: PomodoroProps) {
                 <span className="font-semibold text-[var(--text-muted)]">🌴 Long Break</span>
                 <div className="flex items-center gap-2">
                   <button 
-                    onClick={() => setLongBreakLength(prev => Math.max(1, prev - 5))} 
+                    onClick={() => handleUpdateLongBreak(prev => Math.max(1, prev - 5))} 
                     className="adjust-btn py-1 px-3"
                   >
                     -5
                   </button>
                   <span className="font-extrabold text-base w-10 text-center">{longBreakLength}m</span>
                   <button 
-                    onClick={() => setLongBreakLength(prev => prev + 5)} 
+                    onClick={() => handleUpdateLongBreak(prev => prev + 5)} 
                     className="adjust-btn py-1 px-3"
                   >
                     +5

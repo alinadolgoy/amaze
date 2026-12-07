@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Exercise } from '../types';
 import { useWorkout } from '../hooks/useWorkout';
+import { getPreferencesApi, updatePreferencesApi } from '../utils/api';
 import { ExerciseCard } from './lift/ExerciseCard';
 import { RestTimer } from './lift/RestTimer';
 import { EditExerciseModal } from './lift/EditExerciseModal';
@@ -54,51 +55,65 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
 
   // --- LOCAL NAVIGATION & TAB STATE ---
   const [activePane, setActivePane] = useState<'workout' | 'history'>('workout');
-  const [activePresetTab, setActivePresetTab] = useState<string>('Workout A');
+  const getDefaultPresetExercises = (tabName: string): Exercise[] => {
+    const presetExercises = PRESETS[tabName] || [];
+    return presetExercises.map(ex => ({
+      ...ex,
+      completedSets: Array<number | null>(ex.sets).fill(null)
+    }));
+  };
 
-  // --- LOCAL PRE-START EXERCISES STATE ---
-  const [localExercises, setLocalExercises] = useState<Exercise[]>([]);
+  const [activePresetTab, setActivePresetTab] = useState<string>('Workout A');
+  const [savedPresets, setSavedPresets] = useState<Record<string, Exercise[]>>({});
+
+  // --- LOCAL PRE-START EXERCISES STATE (hydrated from Supabase user_preferences) ---
+  const [localExercises, setLocalExercises] = useState<Exercise[]>(() =>
+    getDefaultPresetExercises('Workout A')
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    getPreferencesApi()
+      .then(({ preferences }) => {
+        if (cancelled) return;
+        const presets = preferences.liftPresets || {};
+        setSavedPresets(presets);
+        if (Array.isArray(presets['Workout A']) && presets['Workout A'].length > 0) {
+          setLocalExercises(presets['Workout A']);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load lift presets:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const currentTab = activeWorkout?.preset_name || activePresetTab;
+
+  const handlePresetTabChange = (tabName: string) => {
+    setActivePresetTab(tabName);
+    const saved = savedPresets[tabName];
+    if (Array.isArray(saved) && saved.length > 0) {
+      setLocalExercises(saved);
+      return;
+    }
+    setLocalExercises(getDefaultPresetExercises(tabName));
+  };
 
   // --- MODAL STATE ---
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
 
-  // Synchronize active preset tab to active session's preset name if a workout is running
-  useEffect(() => {
-    if (activeWorkout) {
-      setActivePresetTab(activeWorkout.preset_name);
-    }
-  }, [activeWorkout]);
-
-  // Load pre-start exercises from localStorage or presets when no workout is active
-  useEffect(() => {
-    if (!activeWorkout) {
-      const saved = localStorage.getItem(`prestart-workout-${activePresetTab}`);
-      if (saved) {
-        try {
-          setLocalExercises(JSON.parse(saved) as Exercise[]);
-        } catch {
-          loadDefaultPreset(activePresetTab);
-        }
-      } else {
-        loadDefaultPreset(activePresetTab);
-      }
-    }
-  }, [activePresetTab, activeWorkout]);
-
-  const loadDefaultPreset = (tabName: string) => {
-    const presetExercises = PRESETS[tabName] || [];
-    const initial = presetExercises.map(ex => ({
-      ...ex,
-      completedSets: Array<number | null>(ex.sets).fill(null)
-    }));
-    setLocalExercises(initial);
-  };
-
-  // Helper to update local pre-start exercises and persist to localStorage
+  // Helper to update pre-start exercises and persist to Supabase user_preferences
   const updateLocalExercises = (updated: Exercise[]) => {
     setLocalExercises(updated);
-    localStorage.setItem(`prestart-workout-${activePresetTab}`, JSON.stringify(updated));
+    const nextPresets = { ...savedPresets, [activePresetTab]: updated };
+    setSavedPresets(nextPresets);
+    updatePreferencesApi({ liftPresets: nextPresets }).catch((err) => {
+      console.error('Failed to save lift presets:', err);
+    });
   };
 
   // --- ACTIONS ---
@@ -267,8 +282,8 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
                 <button
                   key={key}
                   disabled={!!activeWorkout} // Lock preset toggles during active sessions
-                  onClick={() => setActivePresetTab(key)}
-                  className={`tab-btn ${activePresetTab === key ? 'active' : ''}`}
+                  onClick={() => handlePresetTabChange(key)}
+                  className={`tab-btn ${currentTab === key ? 'active' : ''}`}
                   style={{ flex: 1, textAlign: 'center' }}
                 >
                   {key}
@@ -276,8 +291,8 @@ export default function LiftApp({ theme, toggleTheme }: LiftAppProps) {
               ))}
               <button
                 disabled={!!activeWorkout}
-                onClick={() => setActivePresetTab('Custom Routine')}
-                className={`tab-btn ${activePresetTab === 'Custom Routine' ? 'active' : ''}`}
+                onClick={() => handlePresetTabChange('Custom Routine')}
+                className={`tab-btn ${currentTab === 'Custom Routine' ? 'active' : ''}`}
                 style={{ flex: 1, textAlign: 'center' }}
               >
                 Custom Routine

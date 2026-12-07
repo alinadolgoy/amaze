@@ -197,9 +197,16 @@ export function useWorkout() {
 
   // Load active session on init
   useEffect(() => {
-    loadActiveWorkout();
-    loadHistory();
+    let ignore = false;
+    void (async () => {
+      await Promise.resolve();
+      if (!ignore) {
+        await loadActiveWorkout();
+        await loadHistory();
+      }
+    })();
     return () => {
+      ignore = true;
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
@@ -207,19 +214,23 @@ export function useWorkout() {
 
   // --- TIMER LOGIC ---
   useEffect(() => {
-    if (timerActive && timerRemaining > 0) {
-      timerRef.current = setTimeout(() => {
-        setTimerRemaining(prev => prev - 1);
-      }, 1000);
-    } else if (timerRemaining === 0 && timerActive) {
-      setTimerActive(false);
-      playSoundTone('chime');
-    }
+    if (!timerActive) return;
+
+    timerRef.current = setTimeout(() => {
+      setTimerRemaining(prev => {
+        if (prev <= 1) {
+          setTimerActive(false);
+          playSoundTone('chime');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [timerActive, timerRemaining, playSoundTone]);
+  }, [timerActive, playSoundTone]);
 
   const startTimer = useCallback((duration: number, exerciseName: string) => {
     if (timerRef.current) clearTimeout(timerRef.current);

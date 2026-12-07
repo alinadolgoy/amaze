@@ -1,4 +1,4 @@
-import type { Exercise } from './index';
+import type { Exercise, Project } from './index';
 
 export interface User {
   id: string;
@@ -68,4 +68,96 @@ export interface WorkoutHistoryItem {
 
 export interface WorkoutHistoryResponse {
   history: WorkoutHistoryItem[];
+}
+
+export interface OwlpostItem {
+  headline: string;
+  summary: string;
+}
+
+export interface OwlpostSection {
+  id: string;
+  category: string;
+  items: OwlpostItem[];
+}
+
+export interface OwlpostContent {
+  summary: string;
+  sections: OwlpostSection[];
+}
+
+export interface OwlpostDelivery {
+  id: string;
+  delivery_date: string;
+  content: OwlpostContent;
+  email_count: number;
+  created_at: string;
+}
+
+export interface OwlpostDeliveriesResponse {
+  deliveries: OwlpostDelivery[];
+}
+
+export interface DismissOwlpostSectionResponse {
+  ok: boolean;
+  deliveryDeleted: boolean;
+  deliveryId?: string;
+  delivery?: OwlpostDelivery;
+}
+
+export interface DeleteOwlpostDeliveryResponse {
+  ok: boolean;
+  deletedId: string;
+}
+
+export interface SingularityTask {
+  id: string;
+  text: string;
+  completed: boolean;
+  created_at?: string;
+}
+
+export interface PlannerCard {
+  id: string;
+  task: string;
+  duration: number;
+  timeLeft: number;
+  isActive: boolean;
+  isCompleted: boolean;
+}
+
+export interface UserPreferences {
+  theme: 'dark' | 'light';
+  selectedProjectId: string | null;
+  liftPresets: Record<string, Exercise[]>;
+  plannerNotes: string;
+}
+
+export interface ProjectsResponse {
+  projects: Project[];
+}
+
+export interface ProjectResponse {
+  project: Project;
+}
+
+export interface SingularityTasksResponse {
+  tasks: SingularityTask[];
+}
+
+export interface SingularityTaskResponse {
+  task: SingularityTask;
+}
+
+export interface PlannerDataResponse {
+  cards: PlannerCard[];
+  nextSlotNotes: string;
+}
+
+export interface PlannerCardResponse {
+  card: PlannerCard;
+}
+
+export interface PreferencesResponse {
+  preferences: UserPreferences;
 }

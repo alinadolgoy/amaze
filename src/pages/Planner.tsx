@@ -1,60 +1,69 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  getPlannerDataApi,
+  createPlannerCardApi,
+  updatePlannerCardApi,
+  deletePlannerCardApi,
+  updatePlannerNotesApi
+} from '../utils/api';
+import type { PlannerCard } from '../types/api';
 
 interface PlannerProps {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 }
 
-interface FocusCard {
-  id: string;
-  task: string;
-  duration: number; // in minutes
-  timeLeft: number; // in seconds
-  isActive: boolean;
-  isCompleted: boolean;
-}
-
 export default function Planner({ theme, toggleTheme }: PlannerProps) {
   const navigate = useNavigate();
-  
-  // Load saved planner cards or default to a 25-minute setup
-  const [cards, setCards] = useState<FocusCard[]>(() => {
-    const saved = localStorage.getItem('amaze-planner-cards');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    return [
-      {
-        id: 'default-1',
-        task: 'Research project ideas',
-        duration: 25,
-        timeLeft: 25 * 60,
-        isActive: false,
-        isCompleted: false
-      }
-    ];
-  });
 
-  // State for creating a new focus card
+  const [cards, setCards] = useState<PlannerCard[]>([]);
   const [newCardTask, setNewCardTask] = useState('');
   const [newCardDuration, setNewCardDuration] = useState(25);
+  const [nextSlotNotes, setNextSlotNotes] = useState<string>('');
 
-  const timerRef = useRef<any>(null);
+  const hasLoadedRef = useRef(false);
+  const notesTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cardTaskTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Save cards to local storage
+  // Load planner cards & notes from Supabase on mount
   useEffect(() => {
-    localStorage.setItem('amaze-planner-cards', JSON.stringify(cards));
-  }, [cards]);
+    let cancelled = false;
+    getPlannerDataApi()
+      .then(({ cards: fetchedCards, nextSlotNotes: fetchedNotes }) => {
+        if (cancelled) return;
+        setCards(fetchedCards);
+        setNextSlotNotes(fetchedNotes);
+        hasLoadedRef.current = true;
+      })
+      .catch((err) => {
+        console.error('Failed to load planner data:', err);
+        hasLoadedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced save for brain dump notes
+  useEffect(() => {
+    if (!hasLoadedRef.current) return;
+    if (notesTimeoutRef.current) clearTimeout(notesTimeoutRef.current);
+    notesTimeoutRef.current = setTimeout(() => {
+      updatePlannerNotesApi(nextSlotNotes).catch((err) => {
+        console.error('Failed to save planner notes:', err);
+      });
+    }, 500);
+    return () => {
+      if (notesTimeoutRef.current) clearTimeout(notesTimeoutRef.current);
+    };
+  }, [nextSlotNotes]);
 
   // Audio chimes
   const playSound = (type: 'success' | 'click' | 'tick') => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const now = ctx.currentTime;
@@ -110,15 +119,20 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
 
     if (activeCard && activeCard.timeLeft > 0) {
       timerRef.current = setTimeout(() => {
-        setCards(prevCards => 
+        const nextTime = activeCard.timeLeft - 1;
+        if (nextTime === 0) {
+          playSound('success');
+          updatePlannerCardApi(activeCard.id, { timeLeft: 0, isCompleted: true }).catch((err) => {
+            console.error('Failed to mark planner card complete:', err);
+          });
+        }
+        setCards(prevCards =>
           prevCards.map(c => {
             if (c.id === activeCard.id) {
-              const newTime = c.timeLeft - 1;
-              if (newTime === 0) {
-                playSound('success');
+              if (nextTime === 0) {
                 return { ...c, timeLeft: 0, isActive: false, isCompleted: true };
               }
-              return { ...c, timeLeft: newTime };
+              return { ...c, timeLeft: nextTime };
             }
             return c;
           })
@@ -132,34 +146,37 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
   }, [cards]);
 
   // Add a new Focus Card block
-  const handleAddCard = (e: React.FormEvent) => {
+  const handleAddCard = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCardTask.trim()) return;
+    const trimmed = newCardTask.trim();
+    if (!trimmed) return;
 
     playSound('click');
-    const newCard: FocusCard = {
-      id: `card-${Date.now()}`,
-      task: newCardTask,
-      duration: newCardDuration,
-      timeLeft: newCardDuration * 60,
-      isActive: false,
-      isCompleted: false
-    };
-
-    setCards([...cards, newCard]);
     setNewCardTask('');
+
+    try {
+      const { card } = await createPlannerCardApi(trimmed, newCardDuration);
+      setCards(prev => [...prev, card]);
+    } catch (err) {
+      console.error('Failed to create focus block:', err);
+    }
   };
 
   // Toggle play/pause for a specific card's timer
   const handleToggleCardTimer = (cardId: string) => {
     playSound('click');
-    setCards(prevCards => 
+    const previouslyActive = cards.find(c => c.isActive);
+    if (previouslyActive) {
+      updatePlannerCardApi(previouslyActive.id, { timeLeft: previouslyActive.timeLeft }).catch((err) => {
+        console.error('Failed to persist paused timer:', err);
+      });
+    }
+
+    setCards(prevCards =>
       prevCards.map(c => {
         if (c.id === cardId) {
-          // Pause if active, otherwise pause all others and activate this one
           return { ...c, isActive: !c.isActive };
         }
-        // Force pause on all other cards to prevent multi-timer runs
         return { ...c, isActive: false };
       })
     );
@@ -168,32 +185,49 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
   // Reset a specific card's timer
   const handleResetCardTimer = (cardId: string) => {
     playSound('click');
-    setCards(prevCards => 
-      prevCards.map(c => {
-        if (c.id === cardId) {
-          return { ...c, timeLeft: c.duration * 60, isActive: false, isCompleted: false };
-        }
-        return c;
-      })
+    const target = cards.find(c => c.id === cardId);
+    if (!target) return;
+
+    const resetSeconds = target.duration * 60;
+    setCards(prevCards =>
+      prevCards.map(c =>
+        c.id === cardId ? { ...c, timeLeft: resetSeconds, isActive: false, isCompleted: false } : c
+      )
     );
+
+    updatePlannerCardApi(cardId, { timeLeft: resetSeconds, isCompleted: false }).catch((err) => {
+      console.error('Failed to reset focus block:', err);
+    });
   };
 
   // Delete a focus card block
-  const handleDeleteCard = (cardId: string) => {
+  const handleDeleteCard = async (cardId: string) => {
     playSound('click');
+    const previous = cards;
     setCards(prevCards => prevCards.filter(c => c.id !== cardId));
+
+    try {
+      await deletePlannerCardApi(cardId);
+    } catch (err) {
+      console.error('Failed to delete focus block:', err);
+      setCards(previous);
+    }
   };
 
-  // Update card's task description directly inside card input
+  // Update card's task description directly inside card input (debounced DB write)
   const handleUpdateCardTask = (cardId: string, text: string) => {
-    setCards(prevCards => 
-      prevCards.map(c => {
-        if (c.id === cardId) {
-          return { ...c, task: text };
-        }
-        return c;
-      })
+    setCards(prevCards =>
+      prevCards.map(c => (c.id === cardId ? { ...c, task: text } : c))
     );
+
+    if (cardTaskTimeoutsRef.current[cardId]) {
+      clearTimeout(cardTaskTimeoutsRef.current[cardId]);
+    }
+    cardTaskTimeoutsRef.current[cardId] = setTimeout(() => {
+      updatePlannerCardApi(cardId, { task: text }).catch((err) => {
+        console.error('Failed to update focus block task:', err);
+      });
+    }, 500);
   };
 
   // Formatter helper
@@ -365,6 +399,30 @@ export default function Planner({ theme, toggleTheme }: PlannerProps) {
             );
           })
         )}
+      </div>
+
+      {/* BRAIN DUMP NOTEPAD */}
+      <div className="glass rounded-2xl p-4 border border-[var(--border-color)] flex flex-col gap-2.5">
+        <div className="flex justify-between items-center">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            🧠 Next Slot Brain Dump (Write distractions here to stay focused)
+          </h4>
+          {nextSlotNotes && (
+            <button 
+              type="button" 
+              onClick={() => { playSound('click'); setNextSlotNotes(''); }}
+              className="text-[10px] font-bold text-red-500 hover:text-red-400 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <textarea
+          className="form-input text-sm w-full h-24 p-3 rounded-xl resize-none bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-main)] outline-none focus:border-[var(--color-primary)]"
+          placeholder="Got a sudden distracting thought? Write it here to park it for your next slot, then get back to focusing..."
+          value={nextSlotNotes}
+          onChange={e => setNextSlotNotes(e.target.value)}
+        />
       </div>
     </div>
   );

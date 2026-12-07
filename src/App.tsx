@@ -1,12 +1,9 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Home from './pages/Home';
-import LiftApp from './pages/LiftApp';
-import Pomodoro from './pages/Pomodoro';
-import Planner from './pages/Planner';
-import Singularity from './pages/Singularity';
 import Login from './pages/Login';
 import { useAuth } from './hooks/useAuth';
+import { getPreferencesApi, updatePreferencesApi } from './utils/api';
 import './App.css';
 
 export default function App() {
@@ -18,27 +15,40 @@ export default function App() {
     checkSession();
   }, [checkSession]);
 
-  // Theme Persistence
+  // Load persisted theme from Supabase once authenticated
   useEffect(() => {
-    const savedTheme = localStorage.getItem('lift-theme');
-    if (savedTheme === 'light') {
-      setTheme('light');
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    getPreferencesApi()
+      .then(({ preferences }) => {
+        if (!cancelled && (preferences.theme === 'light' || preferences.theme === 'dark')) {
+          setTheme(preferences.theme);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load theme preference:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  // Sync DOM with theme state
+  useEffect(() => {
+    if (theme === 'light') {
       document.documentElement.classList.add('light-theme');
     } else {
-      setTheme('dark');
       document.documentElement.classList.remove('light-theme');
     }
-  }, []);
+  }, [theme]);
 
   const toggleTheme = () => {
-    if (theme === 'dark') {
-      setTheme('light');
-      document.documentElement.classList.add('light-theme');
-      localStorage.setItem('lift-theme', 'light');
-    } else {
-      setTheme('dark');
-      document.documentElement.classList.remove('light-theme');
-      localStorage.setItem('lift-theme', 'dark');
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    if (isAuthenticated) {
+      updatePreferencesApi({ theme: nextTheme }).catch((err) => {
+        console.error('Failed to persist theme preference:', err);
+      });
     }
   };
 
@@ -61,50 +71,10 @@ export default function App() {
             } 
           />
           <Route 
-            path="/" 
+            path="/*" 
             element={
               isAuthenticated ? (
                 <Home theme={theme} toggleTheme={toggleTheme} onLogout={logout} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/lift" 
-            element={
-              isAuthenticated ? (
-                <LiftApp theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/pomodoro" 
-            element={
-              isAuthenticated ? (
-                <Pomodoro theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/planner" 
-            element={
-              isAuthenticated ? (
-                <Planner theme={theme} toggleTheme={toggleTheme} />
-              ) : (
-                <Navigate to="/login" replace />
-              )
-            } 
-          />
-          <Route 
-            path="/singularity" 
-            element={
-              isAuthenticated ? (
-                <Singularity theme={theme} toggleTheme={toggleTheme} />
               ) : (
                 <Navigate to="/login" replace />
               )

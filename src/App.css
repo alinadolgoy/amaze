@@ -26,14 +26,14 @@ body {
 
 @media (max-width: 768px) {
   #root {
-    max-width: 480px !important;
-    border-inline: 1px solid var(--border-color);
+    max-width: 100% !important;
   }
 }
 
 @media (min-width: 769px) {
   #root {
-    max-width: 1024px !important;
+    max-width: 100% !important;
+    align-items: stretch;
   }
 }
 
@@ -801,7 +801,6 @@ body {
   -webkit-tap-highlight-color: transparent;
   width: 100%;
   text-align: left;
-  border: none;
 }
 
 .light-theme .launch-btn-card {

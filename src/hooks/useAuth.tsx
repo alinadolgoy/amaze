@@ -30,26 +30,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data.authenticated && data.user) {
         setIsAuthenticated(true);
         setUser(data.user);
-        localStorage.setItem('amaze-authenticated', 'true');
-        localStorage.setItem('amaze-user-email', data.user.email);
         return true;
       } else {
         setIsAuthenticated(false);
         setUser(null);
-        localStorage.removeItem('amaze-authenticated');
-        localStorage.removeItem('amaze-user-email');
         return false;
       }
-    } catch (e: any) {
-      console.error('Session check failed, using local cache fallback', e);
-      const cacheAuth = localStorage.getItem('amaze-authenticated') === 'true';
-      const cacheEmail = localStorage.getItem('amaze-user-email') || '';
-      
-      setIsAuthenticated(cacheAuth);
-      if (cacheAuth && cacheEmail) {
-        setUser({ id: 'cached-id', email: cacheEmail });
-      }
-      return cacheAuth;
+    } catch (e: unknown) {
+      console.error('Session check failed:', e);
+      setIsAuthenticated(false);
+      setUser(null);
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -63,11 +54,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await loginApi(email, password);
       setIsAuthenticated(true);
       setUser(data.user);
-      localStorage.setItem('amaze-authenticated', 'true');
-      localStorage.setItem('amaze-user-email', data.user.email);
       return true;
-    } catch (e: any) {
-      setError(e.message || 'Login failed.');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Login failed.';
+      setError(msg);
       return false;
     } finally {
       setIsLoading(false);
@@ -80,12 +70,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await logoutApi();
     } catch (e) {
-      console.error('API logout request failed, clearing local session', e);
+      console.error('API logout request failed, clearing session state:', e);
     } finally {
       setIsAuthenticated(false);
       setUser(null);
-      localStorage.removeItem('amaze-authenticated');
-      localStorage.removeItem('amaze-user-email');
       setIsLoading(false);
     }
   }, []);
@@ -106,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
