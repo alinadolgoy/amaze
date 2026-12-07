@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import TLDR from './TLDR';
 import Singularity from './Singularity';
@@ -8,6 +8,14 @@ import Pomodoro from './Pomodoro';
 import { ProjectDetailView } from './projects/ProjectDetailView';
 import { NewProjectModal } from './projects/NewProjectModal';
 import { useAuth } from '../hooks/useAuth';
+import {
+  getProjectsApi,
+  createProjectApi,
+  updateProjectApi,
+  deleteProjectApi,
+  getPreferencesApi,
+  updatePreferencesApi
+} from '../utils/api';
 import type { Project } from '../types';
 
 export type TabType = 'home' | 'singularity' | 'planner' | 'lift' | 'pomodoro' | 'projects';
@@ -65,42 +73,30 @@ export default function Home({ theme, toggleTheme, onLogout }: HomeProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  // Projects State
-  const [projects, setProjects] = useState<Project[]>(() => {
-    const saved = localStorage.getItem('amaze-projects');
-    if (saved) {
-      try {
-        return JSON.parse(saved) as Project[];
-      } catch {
-        // fallback
-      }
-    }
-    return [
-      {
-        id: 'proj-1',
-        name: 'Amaze Hub',
-        description: 'Personal dev hub featuring interactive tools, Singularity task void, and smart trackers.',
-        githubUrl: 'https://github.com/alinadolgoy/amaze',
-        status: 'live',
-        deployment: {
-          hostingProvider: 'vercel',
-          productionUrl: 'https://lift-app-three.vercel.app',
-          hostingDashboardUrl: 'https://vercel.com/alinadolgoy-projects/lift-app',
-          databaseProvider: 'supabase',
-          databaseProjectRef: 'vvytvhgymbgyddxrrtgd',
-          databaseDashboardUrl: 'https://supabase.com/dashboard/project/vvytvhgymbgyddxrrtgd',
-          domainProvider: 'squarespace',
-          customDomain: '',
-          domainDashboardUrl: 'https://account.squarespace.com/domains'
-        },
-        createdAt: new Date().toISOString()
-      }
-    ];
-  });
+  // Projects State (backed by Supabase)
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() => {
-    return localStorage.getItem('amaze-selected-project-id') || 'proj-1';
-  });
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getProjectsApi(), getPreferencesApi()])
+      .then(([{ projects: fetchedProjects }, { preferences }]) => {
+        if (cancelled) return;
+        setProjects(fetchedProjects);
+        const savedId = preferences.selectedProjectId;
+        if (savedId && fetchedProjects.some(p => p.id === savedId)) {
+          setSelectedProjectId(savedId);
+        } else {
+          setSelectedProjectId(fetchedProjects.length > 0 ? fetchedProjects[0].id : null);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load projects from database:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [isProjectsExpanded, setIsProjectsExpanded] = useState<boolean>(true);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
@@ -123,7 +119,9 @@ export default function Home({ theme, toggleTheme, onLogout }: HomeProps) {
 
   const handleSelectProject = (projectId: string) => {
     setSelectedProjectId(projectId);
-    localStorage.setItem('amaze-selected-project-id', projectId);
+    updatePreferencesApi({ selectedProjectId: projectId }).catch((err) => {
+      console.error('Failed to save selected project:', err);
+    });
     handleSelectTab('projects');
   };
 
@@ -137,47 +135,40 @@ export default function Home({ theme, toggleTheme, onLogout }: HomeProps) {
     setIsNewProjectModalOpen(true);
   };
 
-  const handleSaveProject = (data: Omit<Project, 'id' | 'createdAt'>, editingId?: string) => {
-    if (editingId) {
-      const updated = projects.map(p => {
-        if (p.id === editingId) {
-          return {
-            ...p,
-            ...data
-          };
-        }
-        return p;
-      });
-      setProjects(updated);
-      localStorage.setItem('amaze-projects', JSON.stringify(updated));
-    } else {
-      const newProj: Project = {
-        ...data,
-        id: 'proj-' + Date.now(),
-        createdAt: new Date().toISOString()
-      };
-      const updated = [...projects, newProj];
-      setProjects(updated);
-      localStorage.setItem('amaze-projects', JSON.stringify(updated));
-      setSelectedProjectId(newProj.id);
-      localStorage.setItem('amaze-selected-project-id', newProj.id);
-      setIsProjectsExpanded(true);
-      handleSelectTab('projects');
+  const handleSaveProject = async (data: Omit<Project, 'id' | 'createdAt'>, editingId?: string) => {
+    try {
+      if (editingId) {
+        const { project: updatedProj } = await updateProjectApi(editingId, data);
+        setProjects(prev => prev.map(p => (p.id === editingId ? updatedProj : p)));
+      } else {
+        const { project: newProj } = await createProjectApi(data);
+        setProjects(prev => [...prev, newProj]);
+        setSelectedProjectId(newProj.id);
+        updatePreferencesApi({ selectedProjectId: newProj.id }).catch((err) => {
+          console.error('Failed to save selected project:', err);
+        });
+        setIsProjectsExpanded(true);
+        handleSelectTab('projects');
+      }
+    } catch (err) {
+      console.error('Failed to save project:', err);
     }
   };
 
-  const handleDeleteProject = (projectId: string) => {
-    const updated = projects.filter(p => p.id !== projectId);
-    setProjects(updated);
-    localStorage.setItem('amaze-projects', JSON.stringify(updated));
-    if (selectedProjectId === projectId) {
-      const nextId = updated.length > 0 ? updated[0].id : null;
-      setSelectedProjectId(nextId);
-      if (nextId) {
-        localStorage.setItem('amaze-selected-project-id', nextId);
-      } else {
-        localStorage.removeItem('amaze-selected-project-id');
+  const handleDeleteProject = async (projectId: string) => {
+    try {
+      await deleteProjectApi(projectId);
+      const updated = projects.filter(p => p.id !== projectId);
+      setProjects(updated);
+      if (selectedProjectId === projectId) {
+        const nextId = updated.length > 0 ? updated[0].id : null;
+        setSelectedProjectId(nextId);
+        updatePreferencesApi({ selectedProjectId: nextId }).catch((err) => {
+          console.error('Failed to update selected project:', err);
+        });
       }
+    } catch (err) {
+      console.error('Failed to delete project:', err);
     }
   };
 

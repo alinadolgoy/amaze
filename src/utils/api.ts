@@ -9,9 +9,17 @@ import type {
   WorkoutHistoryResponse,
   OwlpostDeliveriesResponse,
   DismissOwlpostSectionResponse,
-  DeleteOwlpostDeliveryResponse
+  DeleteOwlpostDeliveryResponse,
+  ProjectsResponse,
+  ProjectResponse,
+  SingularityTasksResponse,
+  SingularityTaskResponse,
+  PlannerDataResponse,
+  PlannerCardResponse,
+  PreferencesResponse,
+  UserPreferences
 } from '../types/api';
-import type { Exercise } from '../types';
+import type { Exercise, Project } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -244,3 +252,130 @@ export async function deleteOwlpostDeliveryApi(
 
   return data as DeleteOwlpostDeliveryResponse;
 }
+
+async function requestDataApi<T>(
+  resource: 'projects' | 'singularity' | 'planner' | 'preferences',
+  options?: {
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    id?: string;
+    body?: unknown;
+    errorMessage?: string;
+  }
+): Promise<T> {
+  const params = new URLSearchParams({ resource });
+  if (options?.id) {
+    params.set('id', options.id);
+  }
+
+  const response = await fetch(`${API_BASE_URL}/data?${params.toString()}`, {
+    method: options?.method ?? 'GET',
+    headers: options?.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    credentials: 'include',
+    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined
+  });
+
+  const data: unknown = await response.json();
+
+  if (!response.ok) {
+    const err = data as { error?: string };
+    throw new Error(err.error || options?.errorMessage || `Failed to ${options?.method ?? 'GET'} ${resource}.`);
+  }
+
+  return data as T;
+}
+
+// --- PROJECTS API ---
+export const getProjectsApi = () =>
+  requestDataApi<ProjectsResponse>('projects', { errorMessage: 'Failed to fetch projects.' });
+
+export const createProjectApi = (project: Omit<Project, 'id' | 'createdAt'>) =>
+  requestDataApi<ProjectResponse>('projects', {
+    method: 'POST',
+    body: project,
+    errorMessage: 'Failed to create project.'
+  });
+
+export const updateProjectApi = (id: string, project: Partial<Omit<Project, 'id' | 'createdAt'>>) =>
+  requestDataApi<ProjectResponse>('projects', {
+    method: 'PATCH',
+    body: { id, ...project },
+    errorMessage: 'Failed to update project.'
+  });
+
+export const deleteProjectApi = (id: string) =>
+  requestDataApi<{ ok: boolean; deletedId: string }>('projects', {
+    method: 'DELETE',
+    id,
+    errorMessage: 'Failed to delete project.'
+  });
+
+// --- SINGULARITY API ---
+export const getSingularityTasksApi = () =>
+  requestDataApi<SingularityTasksResponse>('singularity', { errorMessage: 'Failed to fetch tasks.' });
+
+export const createSingularityTaskApi = (text: string) =>
+  requestDataApi<SingularityTaskResponse>('singularity', {
+    method: 'POST',
+    body: { text },
+    errorMessage: 'Failed to add task.'
+  });
+
+export const updateSingularityTaskApi = (id: string, updates: { completed?: boolean; text?: string }) =>
+  requestDataApi<SingularityTaskResponse>('singularity', {
+    method: 'PATCH',
+    body: { id, ...updates },
+    errorMessage: 'Failed to update task.'
+  });
+
+export const deleteSingularityTaskApi = (id: string) =>
+  requestDataApi<{ ok: boolean; deletedId: string }>('singularity', {
+    method: 'DELETE',
+    id,
+    errorMessage: 'Failed to delete task.'
+  });
+
+// --- PLANNER API ---
+export const getPlannerDataApi = () =>
+  requestDataApi<PlannerDataResponse>('planner', { errorMessage: 'Failed to fetch planner data.' });
+
+export const createPlannerCardApi = (task: string, duration: number) =>
+  requestDataApi<PlannerCardResponse>('planner', {
+    method: 'POST',
+    body: { task, duration },
+    errorMessage: 'Failed to create focus block.'
+  });
+
+export const updatePlannerCardApi = (
+  id: string,
+  updates: { task?: string; duration?: number; timeLeft?: number; isCompleted?: boolean }
+) =>
+  requestDataApi<PlannerCardResponse>('planner', {
+    method: 'PATCH',
+    body: { id, ...updates },
+    errorMessage: 'Failed to update focus block.'
+  });
+
+export const deletePlannerCardApi = (id: string) =>
+  requestDataApi<{ ok: boolean; deletedId: string }>('planner', {
+    method: 'DELETE',
+    id,
+    errorMessage: 'Failed to delete focus block.'
+  });
+
+export const updatePlannerNotesApi = (nextSlotNotes: string) =>
+  requestDataApi<{ nextSlotNotes: string }>('planner', {
+    method: 'PATCH',
+    body: { nextSlotNotes },
+    errorMessage: 'Failed to save notes.'
+  });
+
+// --- USER PREFERENCES API ---
+export const getPreferencesApi = () =>
+  requestDataApi<PreferencesResponse>('preferences', { errorMessage: 'Failed to fetch preferences.' });
+
+export const updatePreferencesApi = (updates: Partial<UserPreferences>) =>
+  requestDataApi<PreferencesResponse>('preferences', {
+    method: 'PATCH',
+    body: updates,
+    errorMessage: 'Failed to save preferences.'
+  });

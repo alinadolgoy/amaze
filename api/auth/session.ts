@@ -11,16 +11,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const token = cookies['sb-access-token'];
   const refreshToken = cookies['sb-refresh-token'];
 
-  if (!token) {
+  if (!token && !refreshToken) {
     return res.status(401).json({ authenticated: false, error: 'No active session cookie found.' });
   }
 
   try {
-    const { data: { user: initialUser }, error } = await supabase.auth.getUser(token);
-    let user = initialUser;
+    let user = null;
+    let error: unknown = null;
 
-    // If access token is expired, attempt silent session refresh
-    if ((error || !user) && refreshToken) {
+    if (token) {
+      const result = await supabase.auth.getUser(token);
+      user = result.data.user;
+      error = result.error;
+    }
+
+    // If access token is missing or expired, attempt silent session refresh
+    if ((!token || error || !user) && refreshToken) {
       const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession({
         refresh_token: refreshToken
       });

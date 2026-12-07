@@ -1,11 +1,12 @@
-import { useState, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-
-interface Task {
-  id: string;
-  text: string;
-  completed: boolean;
-}
+import {
+  getSingularityTasksApi,
+  createSingularityTaskApi,
+  updateSingularityTaskApi,
+  deleteSingularityTaskApi
+} from '../utils/api';
+import type { SingularityTask } from '../types/api';
 
 interface SingularityProps {
   theme: 'dark' | 'light';
@@ -14,26 +15,25 @@ interface SingularityProps {
 
 export default function Singularity({ theme, toggleTheme }: SingularityProps) {
   const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const saved = localStorage.getItem('amaze-singularity-tasks');
-    if (saved) {
-      try {
-        return JSON.parse(saved) as Task[];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [tasks, setTasks] = useState<SingularityTask[]>([]);
   const [newIndexText, setNewIndexText] = useState<string>('');
 
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Save tasks on change
-  const saveTasks = (updated: Task[]) => {
-    setTasks(updated);
-    localStorage.setItem('amaze-singularity-tasks', JSON.stringify(updated));
-  };
+  // Load tasks from database on mount
+  useEffect(() => {
+    let cancelled = false;
+    getSingularityTasksApi()
+      .then(({ tasks: fetched }) => {
+        if (!cancelled) setTasks(fetched);
+      })
+      .catch((err) => {
+        console.error('Failed to load singularity tasks:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // --- DOPAMINE POP SOUND (Web Audio API) ---
   const playPopTone = () => {
@@ -65,39 +65,51 @@ export default function Singularity({ theme, toggleTheme }: SingularityProps) {
   };
 
   // --- ACTIONS ---
-  const handleAddTask = (e: React.FormEvent) => {
+  const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newIndexText.trim()) return;
+    const trimmed = newIndexText.trim();
+    if (!trimmed) return;
 
-    const newTask: Task = {
-      id: `task-${Date.now()}`,
-      text: newIndexText.trim(),
-      completed: false
-    };
-
-    const updated = [newTask, ...tasks];
-    saveTasks(updated);
     setNewIndexText('');
     inputRef.current?.focus();
+
+    try {
+      const { task } = await createSingularityTaskApi(trimmed);
+      setTasks(prev => [task, ...prev]);
+    } catch (err) {
+      console.error('Failed to create task:', err);
+    }
   };
 
-  const handleToggleComplete = (id: string) => {
-    const updated = tasks.map(t => {
-      if (t.id === id) {
-        const nextCompleted = !t.completed;
-        if (nextCompleted) {
-          playPopTone(); // Play satisfying dopamine hit sound on complete!
-        }
-        return { ...t, completed: nextCompleted };
-      }
-      return t;
-    });
-    saveTasks(updated);
+  const handleToggleComplete = async (id: string) => {
+    const target = tasks.find(t => t.id === id);
+    if (!target) return;
+
+    const nextCompleted = !target.completed;
+    if (nextCompleted) {
+      playPopTone(); // Play satisfying dopamine hit sound on complete!
+    }
+
+    setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: nextCompleted } : t)));
+
+    try {
+      await updateSingularityTaskApi(id, { completed: nextCompleted });
+    } catch (err) {
+      console.error('Failed to update task:', err);
+      setTasks(prev => prev.map(t => (t.id === id ? { ...t, completed: target.completed } : t)));
+    }
   };
 
-  const handleDeleteTask = (id: string) => {
-    const updated = tasks.filter(t => t.id !== id);
-    saveTasks(updated);
+  const handleDeleteTask = async (id: string) => {
+    const previous = tasks;
+    setTasks(prev => prev.filter(t => t.id !== id));
+
+    try {
+      await deleteSingularityTaskApi(id);
+    } catch (err) {
+      console.error('Failed to delete task:', err);
+      setTasks(previous);
+    }
   };
 
   return (

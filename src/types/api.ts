@@ -1,4 +1,4 @@
-import type { Exercise } from './index';
+import type { Exercise, Project } from './index';
 
 export interface User {
   id: string;
@@ -108,4 +108,56 @@ export interface DismissOwlpostSectionResponse {
 export interface DeleteOwlpostDeliveryResponse {
   ok: boolean;
   deletedId: string;
+}
+
+export interface SingularityTask {
+  id: string;
+  text: string;
+  completed: boolean;
+  created_at?: string;
+}
+
+export interface PlannerCard {
+  id: string;
+  task: string;
+  duration: number;
+  timeLeft: number;
+  isActive: boolean;
+  isCompleted: boolean;
+}
+
+export interface UserPreferences {
+  theme: 'dark' | 'light';
+  selectedProjectId: string | null;
+  liftPresets: Record<string, Exercise[]>;
+  plannerNotes: string;
+}
+
+export interface ProjectsResponse {
+  projects: Project[];
+}
+
+export interface ProjectResponse {
+  project: Project;
+}
+
+export interface SingularityTasksResponse {
+  tasks: SingularityTask[];
+}
+
+export interface SingularityTaskResponse {
+  task: SingularityTask;
+}
+
+export interface PlannerDataResponse {
+  cards: PlannerCard[];
+  nextSlotNotes: string;
+}
+
+export interface PlannerCardResponse {
+  card: PlannerCard;
+}
+
+export interface PreferencesResponse {
+  preferences: UserPreferences;
 }
