@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { supabase } from '../_utils/supabase';
-import { authenticateRequest } from '../_utils/auth';
+import { supabase } from '../_utils/supabase.js';
+import { authenticateRequest } from '../_utils/auth.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {

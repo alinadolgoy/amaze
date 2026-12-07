@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { parseCookie, stringifySetCookie } from 'cookie';
-import { supabase } from './supabase';
+import { supabase } from './supabase.js';
 
 const isProd = process.env.NODE_ENV === 'production';
 

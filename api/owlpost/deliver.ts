@@ -1,11 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { supabase } from '../_utils/supabase';
+import { supabase } from '../_utils/supabase.js';
 import {
   verifyOwlpostSecret,
   summarizeEmailsWithGemini,
   shiftIsoDate,
   type OwlpostEmailInput
-} from '../_utils/owlpost';
+} from '../_utils/owlpost.js';
 
 const RETENTION_DAYS = 2;
 
