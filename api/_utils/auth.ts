@@ -61,18 +61,57 @@ export function clearSessionCookies(res: VercelResponse) {
   res.setHeader('Set-Cookie', [accessCookie, refreshCookie]);
 }
 
-export async function authenticateRequest(req: VercelRequest, res: VercelResponse) {
+export async function resolveSessionUser(req: VercelRequest, res: VercelResponse) {
   const cookies = getCookies(req);
   const token = cookies['sb-access-token'];
+  const refreshToken = cookies['sb-refresh-token'];
 
-  if (!token) {
-    res.status(401).json({ error: 'Unauthorized: No active session cookie found.' });
-    return null;
+  if (!token && !refreshToken) {
+    return { user: null, error: 'No active session cookie found.' };
   }
 
-  const { data: { user }, error } = await supabase.auth.getUser(token);
+  let user = null;
+  let error: unknown = null;
+
+  if (token) {
+    const result = await supabase.auth.getUser(token);
+    user = result.data.user;
+    error = result.error;
+  }
+
+  // If access token is missing or expired, attempt silent session refresh
+  if ((!token || error || !user) && refreshToken) {
+    const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession({
+      refresh_token: refreshToken
+    });
+
+    if (!refreshError && refreshData.session && refreshData.user) {
+      setSessionCookies(
+        res,
+        refreshData.session.access_token,
+        refreshData.session.refresh_token,
+        refreshData.session.expires_in
+      );
+      return { user: refreshData.user, error: null };
+    }
+
+    clearSessionCookies(res);
+    return { user: null, error: 'Session expired.' };
+  }
+
   if (error || !user) {
-    res.status(401).json({ error: 'Unauthorized: Session invalid or expired.' });
+    clearSessionCookies(res);
+    return { user: null, error: 'Session invalid or expired.' };
+  }
+
+  return { user, error: null };
+}
+
+export async function authenticateRequest(req: VercelRequest, res: VercelResponse) {
+  const { user, error } = await resolveSessionUser(req, res);
+
+  if (!user) {
+    res.status(401).json({ error: `Unauthorized: ${error}` });
     return null;
   }
 
