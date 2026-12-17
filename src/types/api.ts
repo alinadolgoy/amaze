@@ -1,4 +1,4 @@
-import type { Exercise, Project } from './index';
+import type { Exercise, Project, AudioAccount, AudioBook, AudioBookLookupResult } from './index';
 
 export interface User {
   id: string;
@@ -160,4 +160,24 @@ export interface PlannerCardResponse {
 
 export interface PreferencesResponse {
   preferences: UserPreferences;
+}
+
+export interface AudioAccountsResponse {
+  accounts: AudioAccount[];
+}
+
+export interface AudioAccountResponse {
+  account: AudioAccount;
+}
+
+export interface AudioBooksResponse {
+  books: AudioBook[];
+}
+
+export interface AudioBookResponse {
+  book: AudioBook;
+}
+
+export interface AudioBookSearchResponse {
+  results: AudioBookLookupResult[];
 }

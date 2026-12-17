@@ -17,9 +17,14 @@ import type {
   PlannerDataResponse,
   PlannerCardResponse,
   PreferencesResponse,
-  UserPreferences
+  UserPreferences,
+  AudioAccountsResponse,
+  AudioAccountResponse,
+  AudioBooksResponse,
+  AudioBookResponse,
+  AudioBookSearchResponse
 } from '../types/api';
-import type { Exercise, Project } from '../types';
+import type { Exercise, Project, AudioAccount, AudioBook } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -254,10 +259,18 @@ export async function deleteOwlpostDeliveryApi(
 }
 
 async function requestDataApi<T>(
-  resource: 'projects' | 'singularity' | 'planner' | 'preferences',
+  resource:
+    | 'projects'
+    | 'singularity'
+    | 'planner'
+    | 'preferences'
+    | 'audio-accounts'
+    | 'audio-books'
+    | 'audio-search',
   options?: {
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     id?: string;
+    query?: Record<string, string>;
     body?: unknown;
     errorMessage?: string;
   }
@@ -265,6 +278,11 @@ async function requestDataApi<T>(
   const params = new URLSearchParams({ resource });
   if (options?.id) {
     params.set('id', options.id);
+  }
+  if (options?.query) {
+    for (const [key, value] of Object.entries(options.query)) {
+      if (value) params.set(key, value);
+    }
   }
 
   const response = await fetch(`${API_BASE_URL}/data?${params.toString()}`, {
@@ -379,3 +397,75 @@ export const updatePreferencesApi = (updates: Partial<UserPreferences>) =>
     body: updates,
     errorMessage: 'Failed to save preferences.'
   });
+
+// --- AUDIO LIBRARY API ---
+export const getAudioAccountsApi = () =>
+  requestDataApi<AudioAccountsResponse>('audio-accounts', {
+    errorMessage: 'Failed to fetch audio accounts.'
+  });
+
+export const createAudioAccountApi = (
+  account: Omit<AudioAccount, 'id' | 'createdAt' | 'sortOrder'> & { sortOrder?: number }
+) =>
+  requestDataApi<AudioAccountResponse>('audio-accounts', {
+    method: 'POST',
+    body: account,
+    errorMessage: 'Failed to create audio source.'
+  });
+
+export const updateAudioAccountApi = (
+  id: string,
+  updates: Partial<Omit<AudioAccount, 'id' | 'createdAt'>>
+) =>
+  requestDataApi<AudioAccountResponse>('audio-accounts', {
+    method: 'PATCH',
+    body: { id, ...updates },
+    errorMessage: 'Failed to update audio source.'
+  });
+
+export const deleteAudioAccountApi = (id: string) =>
+  requestDataApi<{ ok: boolean; deletedId: string }>('audio-accounts', {
+    method: 'DELETE',
+    id,
+    errorMessage: 'Failed to delete audio source.'
+  });
+
+export const getAudioBooksApi = () =>
+  requestDataApi<AudioBooksResponse>('audio-books', {
+    errorMessage: 'Failed to fetch audiobooks.'
+  });
+
+export const createAudioBookApi = (book: Omit<AudioBook, 'id' | 'createdAt'>) =>
+  requestDataApi<AudioBookResponse>('audio-books', {
+    method: 'POST',
+    body: book,
+    errorMessage: 'Failed to add audiobook.'
+  });
+
+export const updateAudioBookApi = (
+  id: string,
+  updates: Partial<Omit<AudioBook, 'id' | 'createdAt'>>
+) =>
+  requestDataApi<AudioBookResponse>('audio-books', {
+    method: 'PATCH',
+    body: { id, ...updates },
+    errorMessage: 'Failed to update audiobook.'
+  });
+
+export const deleteAudioBookApi = (id: string) =>
+  requestDataApi<{ ok: boolean; deletedId: string }>('audio-books', {
+    method: 'DELETE',
+    id,
+    errorMessage: 'Failed to delete audiobook.'
+  });
+
+export const searchAudioBooksApi = (title: string, author?: string) => {
+  const query: Record<string, string> = { q: title.trim() };
+  if (author && author.trim()) {
+    query.author = author.trim();
+  }
+  return requestDataApi<AudioBookSearchResponse>('audio-search', {
+    query,
+    errorMessage: 'Failed to search for audiobook cover.'
+  });
+};
