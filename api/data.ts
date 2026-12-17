@@ -2,7 +2,41 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { supabase } from './_utils/supabase';
 import { authenticateRequest } from './_utils/auth';
 
-type ResourceType = 'projects' | 'singularity' | 'planner' | 'preferences';
+type ResourceType =
+  | 'projects'
+  | 'singularity'
+  | 'planner'
+  | 'preferences'
+  | 'audio-accounts'
+  | 'audio-books'
+  | 'audio-search';
+
+const VALID_AUDIO_SOURCE_TYPES = new Set(['audible', 'phone', 'google_drive', 'other']);
+const VALID_AUDIO_BOOK_STATUSES = new Set(['unread', 'currently_reading', 'read']);
+const MAX_COVER_URL_LENGTH = 500_000;
+
+interface AudioAccountRow {
+  id: string;
+  user_id: string;
+  name: string;
+  source_type: string;
+  is_active: boolean;
+  notes: string | null;
+  sort_order: number;
+  created_at: string;
+}
+
+interface AudioBookRow {
+  id: string;
+  user_id: string;
+  account_id: string;
+  title: string;
+  author: string;
+  release_date: string | null;
+  cover_url: string | null;
+  status: string;
+  created_at: string;
+}
 
 interface ProjectRow {
   id: string;
@@ -62,6 +96,31 @@ function mapPreferences(row: PreferencesRow | null) {
     selectedProjectId: row?.selected_project_id ?? null,
     liftPresets: (row?.lift_presets ?? {}) as Record<string, unknown>,
     plannerNotes: row?.planner_notes ?? ''
+  };
+}
+
+function mapAudioAccount(row: AudioAccountRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    sourceType: VALID_AUDIO_SOURCE_TYPES.has(row.source_type) ? row.source_type : 'audible',
+    isActive: row.is_active,
+    notes: row.notes ?? undefined,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at
+  };
+}
+
+function mapAudioBook(row: AudioBookRow) {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    title: row.title,
+    author: row.author,
+    releaseDate: row.release_date ?? undefined,
+    coverUrl: row.cover_url ?? undefined,
+    status: VALID_AUDIO_BOOK_STATUSES.has(row.status) ? row.status : 'unread',
+    createdAt: row.created_at
   };
 }
 
@@ -472,6 +531,405 @@ async function handlePreferences(req: VercelRequest, res: VercelResponse, userId
   return res.status(405).json({ error: 'Method not allowed' });
 }
 
+async function handleAudioAccounts(req: VercelRequest, res: VercelResponse, userId: string) {
+  if (req.method === 'GET') {
+    const { data, error } = await supabase
+      .from('audio_accounts')
+      .select('*')
+      .eq('user_id', userId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error('Failed to fetch audio accounts:', error);
+      return res.status(500).json({ error: 'Failed to fetch audio accounts.' });
+    }
+
+    return res.status(200).json({ accounts: (data as AudioAccountRow[]).map(mapAudioAccount) });
+  }
+
+  if (req.method === 'POST') {
+    const { name, sourceType, isActive, notes, sortOrder } = (req.body || {}) as {
+      name?: string;
+      sourceType?: string;
+      isActive?: boolean;
+      notes?: string;
+      sortOrder?: number;
+    };
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Account name is required.' });
+    }
+
+    const validSourceType =
+      sourceType && VALID_AUDIO_SOURCE_TYPES.has(sourceType) ? sourceType : 'audible';
+
+    const { data, error } = await supabase
+      .from('audio_accounts')
+      .insert({
+        user_id: userId,
+        name: name.trim(),
+        source_type: validSourceType,
+        is_active: typeof isActive === 'boolean' ? isActive : true,
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+        sort_order: typeof sortOrder === 'number' && Number.isFinite(sortOrder) ? Math.trunc(sortOrder) : 0
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Failed to create audio account:', error);
+      return res.status(500).json({ error: 'Failed to create audio account.' });
+    }
+
+    return res.status(201).json({ account: mapAudioAccount(data as AudioAccountRow) });
+  }
+
+  if (req.method === 'PATCH') {
+    const { id, name, sourceType, isActive, notes, sortOrder } = (req.body || {}) as {
+      id?: string;
+      name?: string;
+      sourceType?: string;
+      isActive?: boolean;
+      notes?: string | null;
+      sortOrder?: number;
+    };
+
+    if (!id) {
+      return res.status(400).json({ error: 'Account id is required.' });
+    }
+
+    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (name !== undefined) {
+      if (!name.trim()) {
+        return res.status(400).json({ error: 'Account name cannot be empty.' });
+      }
+      updates.name = name.trim();
+    }
+    if (sourceType !== undefined) {
+      if (!VALID_AUDIO_SOURCE_TYPES.has(sourceType)) {
+        return res.status(400).json({ error: 'Invalid source type.' });
+      }
+      updates.source_type = sourceType;
+    }
+    if (typeof isActive === 'boolean') {
+      updates.is_active = isActive;
+    }
+    if (notes !== undefined) {
+      updates.notes = typeof notes === 'string' && notes.trim() ? notes.trim() : null;
+    }
+    if (typeof sortOrder === 'number' && Number.isFinite(sortOrder)) {
+      updates.sort_order = Math.trunc(sortOrder);
+    }
+
+    const { data, error } = await supabase
+      .from('audio_accounts')
+      .update(updates)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Failed to update audio account:', error);
+      return res.status(500).json({ error: 'Failed to update audio account.' });
+    }
+
+    return res.status(200).json({ account: mapAudioAccount(data as AudioAccountRow) });
+  }
+
+  if (req.method === 'DELETE') {
+    const id = getQueryParam(req, 'id') ?? (req.body as { id?: string } | undefined)?.id;
+    if (!id) {
+      return res.status(400).json({ error: 'Account id is required.' });
+    }
+
+    const { error } = await supabase
+      .from('audio_accounts')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (error) {
+      console.error('Failed to delete audio account:', error);
+      return res.status(500).json({ error: 'Failed to delete audio account.' });
+    }
+
+    return res.status(200).json({ ok: true, deletedId: id });
+  }
+
+  return res.status(405).json({ error: 'Method not allowed' });
+}
+
+async function verifyAudioAccountOwnership(accountId: string, userId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('audio_accounts')
+    .select('id')
+    .eq('id', accountId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Failed to verify audio account ownership:', error);
+    return false;
+  }
+
+  return Boolean(data);
+}
+
+async function handleAudioBooks(req: VercelRequest, res: VercelResponse, userId: string) {
+  if (req.method === 'GET') {
+    const { data, error } = await supabase
+      .from('audio_books')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Failed to fetch audio books:', error);
+      return res.status(500).json({ error: 'Failed to fetch audio books.' });
+    }
+
+    return res.status(200).json({ books: (data as AudioBookRow[]).map(mapAudioBook) });
+  }
+
+  if (req.method === 'POST') {
+    const { accountId, title, author, releaseDate, coverUrl, status } = (req.body || {}) as {
+      accountId?: string;
+      title?: string;
+      author?: string;
+      releaseDate?: string;
+      coverUrl?: string;
+      status?: string;
+    };
+
+    if (!accountId) {
+      return res.status(400).json({ error: 'Account id is required.' });
+    }
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Book title is required.' });
+    }
+
+    const ownsAccount = await verifyAudioAccountOwnership(accountId, userId);
+    if (!ownsAccount) {
+      return res.status(404).json({ error: 'Selected account not found.' });
+    }
+
+    const trimmedCoverUrl = typeof coverUrl === 'string' && coverUrl.trim() ? coverUrl.trim() : null;
+    if (trimmedCoverUrl && trimmedCoverUrl.length > MAX_COVER_URL_LENGTH) {
+      return res.status(400).json({ error: 'Cover image is too large.' });
+    }
+
+    const validStatus = status && VALID_AUDIO_BOOK_STATUSES.has(status) ? status : 'unread';
+
+    const { data, error } = await supabase
+      .from('audio_books')
+      .insert({
+        user_id: userId,
+        account_id: accountId,
+        title: title.trim(),
+        author: typeof author === 'string' ? author.trim() : '',
+        release_date: typeof releaseDate === 'string' && releaseDate.trim() ? releaseDate.trim() : null,
+        cover_url: trimmedCoverUrl,
+        status: validStatus
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Failed to create audio book:', error);
+      return res.status(500).json({ error: 'Failed to create audio book.' });
+    }
+
+    return res.status(201).json({ book: mapAudioBook(data as AudioBookRow) });
+  }
+
+  if (req.method === 'PATCH') {
+    const { id, accountId, title, author, releaseDate, coverUrl, status } = (req.body || {}) as {
+      id?: string;
+      accountId?: string;
+      title?: string;
+      author?: string;
+      releaseDate?: string | null;
+      coverUrl?: string | null;
+      status?: string;
+    };
+
+    if (!id) {
+      return res.status(400).json({ error: 'Book id is required.' });
+    }
+
+    const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+
+    if (accountId !== undefined) {
+      const ownsAccount = await verifyAudioAccountOwnership(accountId, userId);
+      if (!ownsAccount) {
+        return res.status(404).json({ error: 'Selected account not found.' });
+      }
+      updates.account_id = accountId;
+    }
+    if (title !== undefined) {
+      if (!title.trim()) {
+        return res.status(400).json({ error: 'Book title cannot be empty.' });
+      }
+      updates.title = title.trim();
+    }
+    if (author !== undefined) {
+      updates.author = typeof author === 'string' ? author.trim() : '';
+    }
+    if (releaseDate !== undefined) {
+      updates.release_date = typeof releaseDate === 'string' && releaseDate.trim() ? releaseDate.trim() : null;
+    }
+    if (coverUrl !== undefined) {
+      const trimmedCoverUrl = typeof coverUrl === 'string' && coverUrl.trim() ? coverUrl.trim() : null;
+      if (trimmedCoverUrl && trimmedCoverUrl.length > MAX_COVER_URL_LENGTH) {
+        return res.status(400).json({ error: 'Cover image is too large.' });
+      }
+      updates.cover_url = trimmedCoverUrl;
+    }
+    if (status !== undefined) {
+      if (!VALID_AUDIO_BOOK_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid book status.' });
+      }
+      updates.status = status;
+    }
+
+    const { data, error } = await supabase
+      .from('audio_books')
+      .update(updates)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Failed to update audio book:', error);
+      return res.status(500).json({ error: 'Failed to update audio book.' });
+    }
+
+    return res.status(200).json({ book: mapAudioBook(data as AudioBookRow) });
+  }
+
+  if (req.method === 'DELETE') {
+    const id = getQueryParam(req, 'id') ?? (req.body as { id?: string } | undefined)?.id;
+    if (!id) {
+      return res.status(400).json({ error: 'Book id is required.' });
+    }
+
+    const { error } = await supabase
+      .from('audio_books')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (error) {
+      console.error('Failed to delete audio book:', error);
+      return res.status(500).json({ error: 'Failed to delete audio book.' });
+    }
+
+    return res.status(200).json({ ok: true, deletedId: id });
+  }
+
+  return res.status(405).json({ error: 'Method not allowed' });
+}
+
+interface ItunesSearchResultItem {
+  collectionName?: string;
+  artistName?: string;
+  releaseDate?: string;
+  artworkUrl100?: string;
+}
+
+interface OpenLibraryDoc {
+  title?: string;
+  author_name?: string[];
+  first_publish_year?: number;
+  cover_i?: number;
+}
+
+interface AudioLookupResultItem {
+  title: string;
+  author: string;
+  releaseDate: string;
+  coverUrl: string;
+  source: 'itunes' | 'openlibrary';
+}
+
+async function handleAudioSearch(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const q = (getQueryParam(req, 'q') ?? '').trim();
+  const author = (getQueryParam(req, 'author') ?? '').trim();
+
+  if (!q) {
+    return res.status(400).json({ error: 'Search query (q) is required.' });
+  }
+
+  const term = author ? `${q} ${author}` : q;
+  const itunesUrl = `https://itunes.apple.com/search?media=audiobook&entity=audiobook&limit=8&term=${encodeURIComponent(term)}`;
+  const openLibraryUrl = `https://openlibrary.org/search.json?limit=6&fields=title,author_name,first_publish_year,cover_i&q=${encodeURIComponent(term)}`;
+
+  const [itunesRes, openLibraryRes] = await Promise.allSettled([
+    fetch(itunesUrl, { signal: AbortSignal.timeout(6000) }),
+    fetch(openLibraryUrl, { signal: AbortSignal.timeout(6000) })
+  ]);
+
+  const combined: AudioLookupResultItem[] = [];
+
+  if (itunesRes.status === 'fulfilled' && itunesRes.value.ok) {
+    try {
+      const payload = (await itunesRes.value.json()) as { results?: ItunesSearchResultItem[] };
+      for (const item of payload.results ?? []) {
+        if (!item.collectionName || !item.artworkUrl100) continue;
+        const cleanTitle = item.collectionName.replace(/\s*\((Unabridged|Abridged)\)\s*$/i, '').trim();
+        const isoDate =
+          typeof item.releaseDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(item.releaseDate)
+            ? item.releaseDate.slice(0, 10)
+            : '';
+        combined.push({
+          title: cleanTitle || item.collectionName,
+          author: (item.artistName ?? '').trim(),
+          releaseDate: isoDate,
+          coverUrl: item.artworkUrl100.replace(/\d+x\d+bb\./, '600x600bb.'),
+          source: 'itunes'
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to parse iTunes search response:', err);
+    }
+  }
+
+  if (openLibraryRes.status === 'fulfilled' && openLibraryRes.value.ok) {
+    try {
+      const payload = (await openLibraryRes.value.json()) as { docs?: OpenLibraryDoc[] };
+      for (const doc of payload.docs ?? []) {
+        if (!doc.title || typeof doc.cover_i !== 'number') continue;
+        combined.push({
+          title: doc.title.trim(),
+          author: (doc.author_name?.[0] ?? '').trim(),
+          releaseDate: typeof doc.first_publish_year === 'number' ? String(doc.first_publish_year) : '',
+          coverUrl: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`,
+          source: 'openlibrary'
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to parse Open Library search response:', err);
+    }
+  }
+
+  const seenCovers = new Set<string>();
+  const results: AudioLookupResultItem[] = [];
+  for (const item of combined) {
+    if (seenCovers.has(item.coverUrl)) continue;
+    seenCovers.add(item.coverUrl);
+    results.push(item);
+  }
+
+  return res.status(200).json({ results });
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const user = await authenticateRequest(req, res);
   if (!user) return;
@@ -488,6 +946,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return await handlePlanner(req, res, user.id);
       case 'preferences':
         return await handlePreferences(req, res, user.id);
+      case 'audio-accounts':
+        return await handleAudioAccounts(req, res, user.id);
+      case 'audio-books':
+        return await handleAudioBooks(req, res, user.id);
+      case 'audio-search':
+        return await handleAudioSearch(req, res);
       default:
         return res.status(400).json({ error: 'Invalid or missing resource parameter.' });
     }

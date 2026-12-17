@@ -5,6 +5,7 @@ import Singularity from './Singularity';
 import Planner from './Planner';
 import LiftApp from './LiftApp';
 import Pomodoro from './Pomodoro';
+import AudioLibrary from './audio/AudioLibrary';
 import { ProjectDetailView } from './projects/ProjectDetailView';
 import { NewProjectModal } from './projects/NewProjectModal';
 import { useAuth } from '../hooks/useAuth';
@@ -18,7 +19,7 @@ import {
 } from '../utils/api';
 import type { Project } from '../types';
 
-export type TabType = 'home' | 'singularity' | 'planner' | 'lift' | 'pomodoro' | 'projects';
+export type TabType = 'home' | 'singularity' | 'planner' | 'lift' | 'pomodoro' | 'audio' | 'projects';
 
 interface HomeProps {
   theme: 'dark' | 'light';
@@ -65,6 +66,12 @@ const navItems: NavItem[] = [
     title: 'Pomodoro',
     icon: '⏱️',
     tagline: 'Focus & break cycles'
+  },
+  {
+    id: 'audio',
+    title: 'Audio Library',
+    icon: '🎧',
+    tagline: 'Audiobooks by source'
   }
 ];
 
@@ -107,6 +114,7 @@ export default function Home({ theme, toggleTheme, onLogout }: HomeProps) {
     if (path.includes('planner')) return 'planner';
     if (path.includes('lift')) return 'lift';
     if (path.includes('pomodoro')) return 'pomodoro';
+    if (path.includes('audio')) return 'audio';
     if (path.includes('singularity')) return 'singularity';
     return 'home';
   };
@@ -367,6 +375,11 @@ export default function Home({ theme, toggleTheme, onLogout }: HomeProps) {
         {activeTab === 'pomodoro' && (
           <div key="pomodoro" className="animate-[fadeIn_0.2s_ease-out]">
             <Pomodoro theme={theme} toggleTheme={toggleTheme} />
+          </div>
+        )}
+        {activeTab === 'audio' && (
+          <div key="audio" className="animate-[fadeIn_0.2s_ease-out]">
+            <AudioLibrary />
           </div>
         )}
         {activeTab === 'projects' && (

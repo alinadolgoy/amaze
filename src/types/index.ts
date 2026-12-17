@@ -42,3 +42,35 @@ export interface Project {
   deployment?: ProjectDeployment;
   createdAt: string;
 }
+
+export type AudioSourceType = 'audible' | 'phone' | 'google_drive' | 'other';
+export type AudioBookStatus = 'unread' | 'currently_reading' | 'read';
+
+export interface AudioAccount {
+  id: string;
+  name: string;
+  sourceType: AudioSourceType;
+  isActive: boolean;
+  notes?: string;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface AudioBook {
+  id: string;
+  accountId: string;
+  title: string;
+  author: string;
+  releaseDate?: string;
+  coverUrl?: string;
+  status: AudioBookStatus;
+  createdAt: string;
+}
+
+export interface AudioBookLookupResult {
+  title: string;
+  author: string;
+  releaseDate: string;
+  coverUrl: string;
+  source: 'itunes' | 'openlibrary';
+}
